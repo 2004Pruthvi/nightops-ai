@@ -43,13 +43,13 @@ Every technical decision below is verified against the actual tools, OS environm
 ---
 
 ## ADR-005: SonarQube Cloud Verification & Plan-Aware PR Gating
-- **Context:** SonarQube Cloud Free plan supports `main` branch analysis and Automatic/CI-based analysis, whereas Pull Request decoration and multi-branch analysis may require SonarQube Cloud Team/Enterprise plan or specific token scopes. Furthermore, `tirion vortex` can run local/agentic SonarQube checks against changed files when configured.
-- **Decision:** Implement a transparent, fail-closed `SonarQubeVerifier` in `packages/integrations`:
-  1. Primary CI verification: Create a **Draft Pull Request** on GitHub so GitHub Actions CI (`SonarSource/sonarqube-scan-action`) runs build + tests + coverage + SonarQube analysis on the PR (when supported by the repo's SonarQube Cloud plan) and records the exact `ceTaskId` / `analysisId` / PR URL.
-  2. Fallback / Plan-aware handling: If the SonarQube Cloud project is on a plan where PR/branch analysis is unavailable (`403` / feature unsupported / analysis missing for PR SHA), **never** substitute the `main` branch Quality Gate! Instead:
-     - Run Tirion's `/review` / Vortex verification on modified files (if Vortex is configured) OR trigger a CI workflow on the repair branch that uploads coverage & runs `sonar-scanner` if allowed, OR explicitly mark `sonarStatus = "UNAVAILABLE_ON_PLAN"` / `BLOCKED` and escalate to human review with local test/lint/typecheck evidence + clear limitation note.
-  3. Any `PENDING`, `IN_PROGRESS`, `ERROR`, `WARN` (optional strictness -> block), network error, or missing analysis blocks `PR_READY` promotion and keeps PR in Draft or marks incident `SONAR_PENDING` / `BLOCKED` / `ESCALATED`.
-- **Consequences:** Guarantees strict compliance with "Never substitute a passing main branch quality gate for verification of an untested proposed change" and "Never convert an unknown result into a success."
+- **Context:** The public repository `2004Pruthvi/nightops-ai` is connected to SonarQube Cloud organization `2004pruthvi` (project key `2004pruthvi_nightops-ai`) on the **SonarQube Cloud Free plan**. Free plan supports unlimited LOC on public repositories, `main` branch CI analysis, and Pull Request analysis + Quality Gate Web API (`api/qualitygates/project_status?pullRequest=...`), whereas **Sonar Vortex** requires a SonarQube Cloud Team/Enterprise + Sonar Agent Essentials entitlement (`Vortex is not enabled for organization '2004pruthvi'`). Also, non-PR feature branch analysis is restricted on Free plan.
+- **Decision:** Implement a transparent, fail-closed `SonarQubeVerifier` in `packages/integrations` and document the Free-plan scope explicitly:
+  1. Primary CI verification: Create a **Draft Pull Request** on GitHub targeting `main` so GitHub Actions CI (`SonarSource/sonarqube-scan-action@v7`) runs build + tests + LCOV coverage + SonarQube PR analysis (supported on SonarQube Cloud Free plan for public repos!) and records the exact `ceTaskId` / `analysisId` / PR URL.
+  2. Fallback / Plan-aware handling: If SonarQube Cloud returns `403`, feature-unavailable, or missing analysis for a non-PR branch/plan restriction, **never** substitute the `main` branch Quality Gate! Instead, explicitly mark `sonarStatus = "UNAVAILABLE"` / `BLOCKED` and escalate to human review with local test/lint/typecheck evidence + clear plan limitation note.
+  3. Any `PENDING`, `IN_PROGRESS`, `ERROR`, `WARN`, network error, or missing analysis blocks `PR_READY` promotion and keeps the PR in Draft or marks incident `SONAR_PENDING` / `BLOCKED` / `ESCALATED`.
+  4. Tirion runs cleanly with `Use Vortex` disabled (`tirion vortex status` off) while supporting optional `--vortex` / `TIRION_VORTEX_*` activation if an upgraded org is connected later.
+- **Consequences:** Guarantees strict compliance with "Never substitute a passing main branch quality gate for verification of an untested proposed change" and "Configure supported analysis according to the available SonarQube Cloud plan and document any limitations."
 
 ---
 
@@ -74,9 +74,9 @@ Every technical decision below is verified against the actual tools, OS environm
 ---
 
 ## ADR-008: Model Provider Abstraction & Keyless Testability
-- **Context:** Omega's `createProviderFromModel` supports `openai:`, `anthropic:`, `google:`, `openrouter:`, `ollama:`, and Future AGI `oneKey` (`AGENTCC_API_KEY` / `futureagi:<id>`), while `@future-agi/omega-core/testing` provides `scriptedModel`, `echoModel`, and `startFakeOpenAIServer`.
-- **Decision:** Configure NightOps agent model selection via environment variable `NIGHTOPS_OMEGA_MODEL` (e.g., `google:gemini-3.5-flash`, `openai:gpt-4o-mini`, `anthropic:claude-sonnet-4-6`, `futureagi:...`, or `ollama:...`) with `createRetryingModelProvider` for transient rate-limit/5xx resilience. Unit, integration, and crash-recovery test suites inject deterministic `scriptedModel` / fake HTTP servers so CI runs offline and deterministically without spending live API credits, while live overnight/demo runs use real LLM providers + real GitHub + real Tirion + real SonarQube Cloud.
-- **Consequences:** Fast, reliable automated tests plus authentic live unattended runs.
+- **Context:** Omega's `createProviderFromModel` supports `ollama:`, `openai:`, `anthropic:`, `google:`, `openrouter:`, and Future AGI `oneKey` (`AGENTCC_API_KEY` / `futureagi:<id>`), while `@future-agi/omega-core/testing` provides `scriptedModel`, `echoModel`, and `startFakeOpenAIServer`. We verified in `packages/core/src/ollama-chat.ts` that `ollama:<model>` (via `createOllamaChatProvider`) uses Ollama's native `/api/chat` endpoint supporting `options.num_ctx` and native JSON `format` schema enforcement, avoiding the silent context truncation of `/v1` Chat Completions.
+- **Decision:** Configure NightOps agent model selection via environment variable `NIGHTOPS_OMEGA_MODEL` (defaulting to free local **`ollama:qwen2.5-coder:7b`** with `OLLAMA_HOST=http://localhost:11434`, `OLLAMA_NUM_CTX=32768`, and `nativeStructuredOutput: true` for Ollama, while supporting `google:`, `openai:`, `anthropic:`, `openrouter:`, or `futureagi:` seamlessly) wrapped in `createRetryingModelProvider` for transient 429/5xx resilience. Unit, integration, and crash-recovery test suites inject deterministic `scriptedModel` / fake HTTP servers so CI runs offline and deterministically, while live overnight/demo runs use real local Ollama (or any configured cloud provider) + real GitHub + real Tirion + real SonarQube Cloud.
+- **Consequences:** Zero-cost local inference for 7-hour unattended runs on Windows 11, clean switchability to cloud models, and fast deterministic CI tests.
 
 ---
 

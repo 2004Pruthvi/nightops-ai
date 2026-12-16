@@ -1,0 +1,18 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/shared" },
+    { "path": "./packages/persistence" },
+    { "path": "./packages/integrations" },
+    { "path": "./packages/agents" },
+    { "path": "./packages/workflows" },
+    { "path": "./packages/reporting" },
+    { "path": "./apps/worker" },
+    { "path": "./apps/api" },
+    { "path": "./apps/dashboard" },
+    { "path": "./sandbox/deployment-service" },
+    { "path": "./sandbox/deployment-service/tests" },
+    { "path": "./scripts" },
+    { "path": "./tests" }
+  ]
+}

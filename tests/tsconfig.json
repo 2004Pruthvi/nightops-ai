@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": { "rootDir": ".", "outDir": "../dist/tests" },
+  "include": ["**/*.test.ts"],
+  "references": [{ "path": "../packages/shared" }, { "path": "../apps/api" }, { "path": "../apps/worker" }]
+}

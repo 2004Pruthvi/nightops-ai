@@ -1,0 +1,18 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-canvas: #080C10;
+  --color-panel: #10161D;
+  --color-raised: #151E27;
+  --color-line: #263340;
+  --color-nominal: #40E59A;
+  --color-signal: #38BDF8;
+  --color-caution: #F5B942;
+  --color-critical: #F87171;
+  --font-sans: Inter, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+
+:root {
+  color-scheme: dark;
+}

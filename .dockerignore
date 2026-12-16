@@ -1,0 +1,12 @@
+.git
+.tirion
+.nightops
+.scannerwork
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+**/*.sqlite*
+**/*.key
+**/*.pem

@@ -1,0 +1,9 @@
+{
+  "name": "@nightops/deployment-service",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "scripts": { "scenario": "tsx scenarios/inject.ts" },
+  "dependencies": { "zod": "^4.1.13" }
+}

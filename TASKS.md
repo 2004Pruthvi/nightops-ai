@@ -12,7 +12,7 @@
 |---|---|---|---|
 | Phase 0 | Rules, Environment & Official Docs Verification | Antigravity | `[x]` Completed |
 | Phase 1 | Architecture, Backlog, Specs & First Tirion Prompt | Antigravity | `[x]` Completed |
-| Phase 2 | Project Scaffold, GitHub Repo & SonarQube Cloud + Sample App | **Tirion** (+ user auth/Vortex) | `[ ]` Next |
+| Phase 2 | Project Scaffold, GitHub Repo & SonarQube Cloud + Sample App | **Tirion** (+ user auth) | `[~]` Verifying CI & Sonar |
 | Phase 3 | Minimal 2-Agent Omega Workflow + Durable Recovery Proof | **Tirion** | `[ ]` Pending |
 | Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[ ]` Pending |
 | Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[ ]` Pending |
@@ -45,12 +45,11 @@
 - [x] Author `docs/TIRION_PROMPTS.md` with the exact sequential Phase 2 prompt for Tirion.
 
 ### Phase 2 — Project Scaffold, SonarQube Cloud & Sample Target Service (Tirion)
-- [ ] User creates public GitHub repository during Dec 17–23, 2026 hackathon window and connects SonarQube Cloud (`sonar-project.properties`, `SONAR_TOKEN`, organization & project key).
-- [ ] User configures Tirion Vortex (`/config vortex` or `tirion vortex setup`) so Tirion executes Guide/Verify/Solve against SonarQube Cloud.
-- [ ] Invoke Tirion to scaffold npm workspaces monorepo (`packages/shared`, `packages/persistence`, `packages/integrations`, `packages/agents`, `packages/workflows`, `packages/reporting`, `apps/worker`, `apps/api`, `apps/dashboard`, `sandbox/deployment-service`, `tests/`, `scripts/`, `.github/workflows/`).
-- [ ] Configure strict TypeScript (`tsconfig.base.json`), ESLint/typecheck scripts, Vitest, `.env.example`, `.gitignore`, `LICENSE` (MIT/Apache-2.0), and `sonar-project.properties`.
-- [ ] Build `sandbox/deployment-service` with unit tests and controlled reproducible failure Scenarios 1–4.
-- [ ] Configure GitHub Actions CI workflow (`.github/workflows/ci.yml` with unit tests, coverage LCOV export, and `SonarSource/sonarqube-scan-action`).
+- [x] User creates public GitHub repository (`2004Pruthvi/nightops-ai`) during Dec 17–23, 2026 hackathon window and connects SonarQube Cloud (`2004pruthvi` / `2004pruthvi_nightops-ai`, `SONAR_TOKEN` added; note SonarQube Cloud Free plan has Vortex disabled at org tier, documented in `DECISIONS.md`).
+- [x] Invoke Tirion headlessly (`tirion --prompt`) to scaffold npm workspaces monorepo (`packages/shared`, `packages/persistence`, `packages/integrations`, `packages/agents`, `packages/workflows`, `packages/reporting`, `apps/worker`, `apps/api`, `apps/dashboard`, `sandbox/deployment-service`, `tests/`, `scripts/`, `.github/workflows/`).
+- [x] Configure strict TypeScript (`tsconfig.base.json`), ESLint/typecheck scripts, Vitest, `.env.example`, `.gitignore`, `LICENSE` (MIT/Apache-2.0), and `sonar-project.properties`.
+- [x] Build `sandbox/deployment-service` with unit tests and controlled reproducible failure Scenarios 1–4.
+- [x] Configure GitHub Actions CI workflow (`.github/workflows/ci.yml` with unit tests, coverage LCOV export, and `SonarSource/sonarqube-scan-action`).
 - [ ] Verify initial commit passes `npm run typecheck`, `npm test`, and SonarQube Quality Gate on `main`.
 
 ### Phase 3 — Minimal 2-Agent Omega Workflow + Durable Recovery (Tirion)

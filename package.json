@@ -1,0 +1,37 @@
+{
+  "name": "nightops-ai",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "workspaces": ["apps/*", "packages/*", "sandbox/*"],
+  "scripts": {
+    "build": "tsc -b",
+    "postbuild": "npm run bundle --workspace @nightops/dashboard",
+    "typecheck": "tsc -b --emitDeclarationOnly",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:recovery": "vitest run tests/recovery",
+    "shift:start": "node --env-file-if-exists=.env --import tsx apps/worker/src/cli.ts shift:start",
+    "shift:status": "node --env-file-if-exists=.env --import tsx apps/worker/src/cli.ts shift:status",
+    "shift:resume": "node --env-file-if-exists=.env --import tsx apps/worker/src/cli.ts shift:resume",
+    "demo": "node --env-file-if-exists=.env --import tsx apps/worker/src/cli.ts demo"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.4.2",
+    "@future-agi/omega-memory": "^1.4.2",
+    "@future-agi/omega-sdk": "^1.4.2",
+    "fastify": "^5.6.2",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^22.18.0",
+    "@vitest/coverage-v8": "^4.0.16",
+    "eslint": "^9.39.1",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.50.1",
+    "vitest": "^4.0.16"
+  }
+}

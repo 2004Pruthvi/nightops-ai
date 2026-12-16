@@ -1,0 +1,12 @@
+services:
+  api:
+    build: .
+    environment:
+      NIGHTOPS_API_HOST: 0.0.0.0
+    ports:
+      - '127.0.0.1:4310:4310'
+  verify:
+    profiles: [checks]
+    build: .
+    network_mode: none
+    command: ['sh', '-c', 'npm run typecheck && npm run lint && npm run test:coverage && npm run build']
