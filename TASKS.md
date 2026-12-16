@@ -1,0 +1,100 @@
+# NightOps AI — Implementation Backlog & Phase Checklist
+
+> **Tagline:** Your engineering team clocks out. NightOps clocks in.
+> **Hackathon:** WeMakeDevs NIGHT SHIFT (Dec 17–23, 2026) — Sonar & Future AGI
+> **Primary Chore:** Autonomous CI failure remediation and SonarQube quality verification
+
+---
+
+## Phase Progress Summary
+
+| Phase | Name | Owner (Code / Docs) | Status |
+|---|---|---|---|
+| Phase 0 | Rules, Environment & Official Docs Verification | Antigravity | `[x]` Completed |
+| Phase 1 | Architecture, Backlog, Specs & First Tirion Prompt | Antigravity | `[x]` Completed |
+| Phase 2 | Project Scaffold, GitHub Repo & SonarQube Cloud + Sample App | **Tirion** (+ user auth/Vortex) | `[ ]` Next |
+| Phase 3 | Minimal 2-Agent Omega Workflow + Durable Recovery Proof | **Tirion** | `[ ]` Pending |
+| Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[ ]` Pending |
+| Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[ ]` Pending |
+| Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[ ]` Pending |
+| Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[ ]` Pending |
+| Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[ ]` Pending |
+| Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Antigravity Review | `[ ]` Pending |
+| Phase 10 | README, Submission Checklist, Honest Feedback & 3-Min Demo Script | Antigravity + **Tirion** | `[ ]` Pending |
+
+---
+
+## Detailed Checklist
+
+### Phase 0 — Environment & Official Verification
+- [x] Verify hackathon timeline, rubric (100 pts + tie-breaker), and rules on `wemakedevs.org`.
+- [x] Verify Node.js runtime (`v26.15.0` >= `22.18.0`), npm (`11.21.3`), git (`2.51.2`).
+- [x] Verify `tirion.exe` (`v0.4.0.980`) installation, `tirion doctor` (`chatgpt` / `openai_codex` auth OK), and headless `--prompt` / `--format result-json` / `--output-schema` / `vortex` CLI contracts.
+- [x] Verify `@future-agi/omega-core`, `@future-agi/omega-sdk`, and `@future-agi/omega-memory` (`1.4.2` on npm) and inspect official `future-agi/omega` cookbook recipes 39, 40, 41, 42, 44, 45, 46, 52, 53.
+- [x] Verify SonarQube Cloud Web API v1 (`api/ce/task`, `api/qualitygates/project_status`, `api/issues/search`, `api/measures/component`) and GitHub REST/Actions API endpoints.
+- [x] Verify local Docker status (Docker not installed on current Windows 11 host; design local isolated execution without Docker dependency while supplying `Dockerfile` and `docker-compose.yml` for Linux/CI).
+
+### Phase 1 — Architecture & Specifications
+- [x] Create `nightops-ai/` project root under scratch workspace.
+- [x] Author `DECISIONS.md` capturing ADRs for Omega primitives, Tirion supervision, SonarQube gating, Windows/Linux portability, and SQLite durability.
+- [x] Author `docs/ARCHITECTURE.md` with Mermaid system & closed-loop integration diagrams, package boundaries, and exact API contracts.
+- [x] Author `docs/AGENTS.md` defining the 5 Omega agents, Zod schemas, tool allowlists, handoffs, and Evidence Passport schema.
+- [x] Author `docs/RECOVERY.md` defining incident lifecycle state machine, Omega checkpoint + tool journal + external reconciliation protocol, and crash-test matrix.
+- [x] Author `docs/SECURITY.md` defining allowlists, least-privilege credentials, `LocalSandbox` env isolation, prompt-injection defenses, and path/diff guardrails.
+- [x] Author `docs/JUDGING.md` mapping every rubric criterion to target modules, tests, and evidence artifacts.
+- [x] Author `docs/TIRION_PROMPTS.md` with the exact sequential Phase 2 prompt for Tirion.
+
+### Phase 2 — Project Scaffold, SonarQube Cloud & Sample Target Service (Tirion)
+- [ ] User creates public GitHub repository during Dec 17–23, 2026 hackathon window and connects SonarQube Cloud (`sonar-project.properties`, `SONAR_TOKEN`, organization & project key).
+- [ ] User configures Tirion Vortex (`/config vortex` or `tirion vortex setup`) so Tirion executes Guide/Verify/Solve against SonarQube Cloud.
+- [ ] Invoke Tirion to scaffold npm workspaces monorepo (`packages/shared`, `packages/persistence`, `packages/integrations`, `packages/agents`, `packages/workflows`, `packages/reporting`, `apps/worker`, `apps/api`, `apps/dashboard`, `sandbox/deployment-service`, `tests/`, `scripts/`, `.github/workflows/`).
+- [ ] Configure strict TypeScript (`tsconfig.base.json`), ESLint/typecheck scripts, Vitest, `.env.example`, `.gitignore`, `LICENSE` (MIT/Apache-2.0), and `sonar-project.properties`.
+- [ ] Build `sandbox/deployment-service` with unit tests and controlled reproducible failure Scenarios 1–4.
+- [ ] Configure GitHub Actions CI workflow (`.github/workflows/ci.yml` with unit tests, coverage LCOV export, and `SonarSource/sonarqube-scan-action`).
+- [ ] Verify initial commit passes `npm run typecheck`, `npm test`, and SonarQube Quality Gate on `main`.
+
+### Phase 3 — Minimal 2-Agent Omega Workflow + Durable Recovery (Tirion)
+- [ ] Implement SQLite application schema (`nightops.sqlite`: incidents, checkpoints, side_effect_journal, recovery_events, evidence_passports, agent_runs, shift_runs).
+- [ ] Implement Sentinel + Investigator minimal 2-agent Omega workflow using `defineWorkflow`, `AgentWorkflowRunner`, `SqliteWorkflowRunStore`, and write-through `onEvent` (`workflow.checkpointed`).
+- [ ] Implement `npm run shift:start`, `npm run shift:status`, `npm run shift:resume` CLI entrypoints.
+- [ ] Verify process kill & resume across the 2-agent boundary without repeating completed steps.
+
+### Phase 4 — Closed-Loop Integration: GitHub Actions + Tirion + SonarQube (Tirion)
+- [ ] Implement GitHub Actions client (workflow runs, failed jobs, job log download/sanitization, branch/draft PR/ready PR APIs, never auto-merge).
+- [ ] Implement SonarQube Cloud Web API client (`ce/task` polling, `qualitygates/project_status`, `issues/search`, `measures/component`, unknown/unavailable -> `SONAR_PENDING` / `BLOCKED`).
+- [ ] Implement isolated `git worktree` manager and Repair Engineer Tirion supervisor (`CommandSubagentRunner` + `SubagentSupervisor` + `LocalSandbox` with Windows `TIRION_HOME`/`LOCALAPPDATA` scoping and parent key isolation).
+- [ ] Implement Quality Guardian local verification (`typecheck`, `lint`, `test`, `build`, diff path/size guard) + draft PR + SonarQube PR/branch analysis verification + max 2 retries -> `ESCALATED`.
+
+### Phase 5 — 5-Agent Team, Living Memory & Evidence Passports (Tirion)
+- [ ] Implement all 5 specialized Omega agents (`Sentinel`, `Investigator`, `Repair Engineer`, `Quality Guardian`, `Morning Briefing`) with Zod contracts and explicit handoffs.
+- [ ] Wire Omega `SqliteBrainMemoryBackend` / `SqliteMemoryStore` for recurring CI/SonarQube pattern recall across runs.
+- [ ] Implement Evidence Passport builder answering all 12 required questions with raw links to commits, diffs, tests, SonarQube analysis IDs, PR URLs, handoff timeline, and recovery history.
+- [ ] Implement Morning Briefing outputs (`reports/morning-report.md`, `reports/morning-report.json`, standalone HTML export).
+
+### Phase 6 — Crash Recovery & Idempotency Verification (Tirion + QA)
+- [ ] Implement external reconciliation on startup (`DETECTED`..`PR_READY`) for crashes between an external side effect (Git branch, Tirion patch, GitHub draft PR) and checkpoint write.
+- [ ] Implement `npm run test:recovery` with real OS process termination (`SIGKILL` / `taskkill`) mid-stage across Investigation, Repair, Testing, and PR creation.
+- [ ] Implement duplicate incident, duplicate branch, duplicate PR, rate-limit, invalid-credential, Tirion-timeout, and unknown-quality-gate tests.
+
+### Phase 7 — Genuine 6+ Hour Unattended Overnight Run
+- [ ] Implement overnight scheduler (`DurableRunDueTaskScheduler` / interval loop, default 7h target, 10–15 min polling cadence) + append-only `runs/<run-id>/events.jsonl`, `recovery.jsonl`, `summary.json`, `incidents/`, `morning-report.md`.
+- [ ] Implement `scripts/validate-run-evidence.ts` to audit run timestamps, elapsed duration, credential redaction, and honest idle periods.
+- [ ] Launch genuine >= 6-hour (7h target) unattended run early against target repository and preserve complete evidence in `runs/`.
+
+### Phase 8 — SRE Command Center Dashboard & Demo Mode (Tirion)
+- [ ] Implement Fastify API + SSE live event stream backed strictly by SQLite + `runs/` records (plus pause/stop control & human approval status actions).
+- [ ] Build React + Vite + Tailwind + Lucide + Recharts dashboard with exact industrial dark SRE palette (`#080C10`, `#10161D`, `#40E59A`, `#38BDF8`, `#F5B942`, `#F87171`, Inter + JetBrains Mono).
+- [ ] Build all 5 views: Operations Overview, Agent Control Room, Incident Explorer (with interactive Evidence Passport timeline), Recovery Timeline, and Morning Report ("Good morning, Pruthvi. Here is what happened while you were asleep.").
+- [ ] Implement `npm run demo` clearly labeled `DEMO` mode (never written to overnight `runs/` evidence without `DEMO` label).
+- [ ] Verify Playwright end-to-end tests across all 5 dashboard views.
+
+### Phase 9 — Comprehensive Testing, Coverage & SonarQube Remediation
+- [ ] Run full Vitest unit, integration, recovery, and Playwright E2E suites; verify >=85% core coverage without artificial exclusions.
+- [ ] Inspect SonarQube Cloud findings on `nightops-ai` and delegate fixes to Tirion (`/review` / `--prompt`).
+- [ ] Verify passing Quality Gate on `main` branch.
+
+### Phase 10 — Documentation, Demo Video & Final Submission
+- [ ] Finalize `README.md`, `docs/DEMO.md` (<=3-minute timed script), `docs/FEEDBACK.md` (honest observed behavior vs improvements for Tirion & Omega), and `docs/SUBMISSION.md`.
+- [ ] Capture screenshots of working dashboard, SonarQube Quality Gate, and verified PR.
+- [ ] Draft optional LinkedIn & X posts (do NOT publish automatically).
+- [ ] Final judge clone-and-run clean verification.
