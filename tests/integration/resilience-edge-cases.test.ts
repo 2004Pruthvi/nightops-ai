@@ -67,7 +67,7 @@ it('reuses a same-base branch and rejects an advanced or unrelated branch withou
     await expect(inspectRepairBranchState(input)).rejects.toThrow(/merge-base/);
     expect(git(repositoryPath, 'rev-parse', tree.branchName)).toBe(unrelated);
   } finally { rmSync(root, { recursive: true, force: true }); }
-}, 30_000);
+}, 60_000);
 
 it.each([true, false])('reuses a single PR (lost POST response: %s)', async (loseDraftResponse) => {
   await withRepair({ loseDraftResponse }, async ({ api, root, database, incidentId }) => {

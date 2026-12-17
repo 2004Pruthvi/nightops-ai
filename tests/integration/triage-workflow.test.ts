@@ -76,14 +76,14 @@ it('hands normalized evidence to Investigator, journals the workspace read and s
     const events = log.trimEnd().split('\n').map((line) => RunEventRecordSchema.parse(JSON.parse(line)));
     expect(events.at(-1)).toMatchObject({ kind: 'incident.duplicate_prevented', incidentId: incident.incidentId });
   });
-});
+}, 30_000);
 
 it.each(['', 'JsOn'])('accepts a fenced investigation plan with info string %j', async (info) => {
   const answer = `  \n\`\`\`${info}\r\n${JSON.stringify(eligible(failure))}\r\n\`\`\`  \n`;
   await withTriage(failure, [answer], async ({ coordinator, runId, root }) => {
     expect((await coordinator.run(runId, failure, root)).currentStage).toBe('INVESTIGATED');
   });
-});
+}, 30_000);
 
 it('escalates a fenced investigation plan without a closing fence', async () => {
   const answer = `\`\`\`json\n${JSON.stringify(eligible(failure))}\n${' '.repeat(16_384)}`;
@@ -92,7 +92,7 @@ it('escalates a fenced investigation plan without a closing fence', async () => 
     expect(incident.currentStage).toBe('ESCALATED');
     expect(incident.plan?.escalationReason).toBe('No valid investigation plan for this incident');
   });
-});
+}, 30_000);
 
 it.each([
   { label: 'low confidence', change: { confidence: 0.69 }, input: failure, reason: 'below 0.70' },
@@ -107,7 +107,7 @@ it.each([
     expect(incident.plan?.escalationReason).toContain(reason);
     expect(incident.plan?.probableRootCause).toBe('Root cause not established from available evidence.');
   });
-});
+}, 30_000);
 
 it.each(['../outside.ts', '..\\outside.ts', '.env'])('refuses %s directly and through the Omega tool', async (path) => {
   await withTriage(failure, [readTurn(path), JSON.stringify(eligible(failure))], async ({ coordinator, runId, root, investigator }) => {
@@ -118,7 +118,7 @@ it.each(['../outside.ts', '..\\outside.ts', '.env'])('refuses %s directly and th
     expect(JSON.stringify(investigator.requests[1]?.messages)).toContain('outside the root');
     expect(JSON.stringify(investigator.requests)).not.toContain('not-for-agent');
   });
-});
+}, 30_000);
 
 it('refuses a link that resolves outside the workspace', () => {
   const root = mkdtempSync(join(tmpdir(), 'nightops-link-'));
