@@ -151,9 +151,10 @@ export class NightOpsRecoveryCoordinator {
   constructor(private readonly options: RemediationOptions, private readonly triage: Pick<NightOpsTriageCoordinator, 'execute'>,
     private readonly remediation = new NightOpsRemediationCoordinator(options)) {}
 
-  async reconcileAndResumeIncidents(runId?: string): Promise<RecoveryEvent[]> {
+  async reconcileAndResumeIncidents(runId?: string, signal?: AbortSignal): Promise<RecoveryEvent[]> {
     const events: RecoveryEvent[] = [];
     for (const incident of this.options.database.listIncidents(runId)) {
+      signal?.throwIfAborted();
       this.options.github.assertAllowedRepo(incident.repository);
       const event = await this.resume(incident);
       if (event) events.push(event);
@@ -204,6 +205,7 @@ export class NightOpsRecoveryCoordinator {
     const record = { runId, incidentId, workflowRunId, kind: 'reconciliation.completed', timestamp: new Date().toISOString(),
       details: { interruptedStage, resumedStage, recoveryDurationMs, duplicatesPrevented, reconciledEffects: reconciledEffects ?? [] } };
     this.options.database.recordIncidentEvent(record);
-    new RunLogWriter(this.options.runsDir, runId).writeEvent(record);
+    new RunLogWriter(this.options.runsDir, runId, this.options.database.getShiftRun(runId)?.mode).writeEvent({ ...record,
+      stage: resumedStage, action: 'reconcile', result: 'SUCCEEDED', durationMs: recoveryDurationMs });
   }
 }

@@ -106,7 +106,9 @@ export class SonarQubeClient {
     const result = await this.request('issues/search', { componentKeys: this.projectKey, resolved: 'false', ...scopeParams(scope) }, issueList);
     if (!result.ok) return result;
     return { ok: true as const, data: result.data.issues.map((issue) => ({ ...issue, key: safeText(issue.key, this.token),
-      rule: safeText(issue.rule, this.token), component: safeText(issue.component, this.token), message: safeText(issue.message, this.token) })) };
+      rule: safeText(issue.rule, this.token), component: safeText(issue.component, this.token), message: safeText(issue.message, this.token),
+      type: issue.type === undefined ? undefined : safeText(issue.type, this.token),
+      impacts: issue.impacts?.map(({ softwareQuality }) => ({ softwareQuality: safeText(softwareQuality, this.token) })) })) };
   }
 
   async getMeasures(scope: Scope = {}): Promise<SonarResult<SonarMetricsSnapshot>> {

@@ -11,6 +11,7 @@ const rawPull = z.object({ number: id, node_id: z.string().min(1), html_url: z.u
   state: z.enum(['open', 'closed']), body: z.string().nullish(),
   head: z.object({ ref: z.string(), sha: CommitShaSchema }), base: z.object({ ref: z.string() }) });
 const job = z.object({ id, name: z.string(), status: z.string(), conclusion: z.string().nullable(),
+  completed_at: z.string().nullish(),
   steps: z.array(z.object({ name: z.string(), conclusion: z.string().nullable() })).optional() });
 const check = z.object({ id, name: z.string(), status: z.string(), conclusion: z.string().nullable(), details_url: z.url().nullish(),
   output: z.object({ summary: z.string().nullish(), text: z.string().nullish() }).optional() });

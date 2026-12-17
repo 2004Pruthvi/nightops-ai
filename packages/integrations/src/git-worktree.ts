@@ -40,6 +40,20 @@ async function git(cwd: string, args: string[], options: GitOptions = {}): Promi
   }
 }
 
+export async function readCheckoutIdentity(path: string): Promise<{ head: string; origin: string }> {
+  const root = await realpath(path);
+  if (await realpath((await git(root, ['rev-parse', '--show-toplevel'])).trim()) !== root ||
+      (await git(root, ['rev-parse', '--absolute-git-dir'])).trim() !== (await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim()) {
+    throw new Error('A primary Git checkout is required');
+  }
+  const head = CommitShaSchema.parse((await git(root, ['rev-parse', '--verify', 'HEAD'])).trim());
+  const origin = (await git(root, ['config', '--local', '--no-includes', '--get', 'remote.origin.url'])).trim();
+  if (/^refs\/heads\/nightops\//i.test((await git(root, ['rev-parse', '--symbolic-full-name', 'HEAD'])).trim())) {
+    throw new Error('The primary checkout is on a repair branch');
+  }
+  return { head, origin };
+}
+
 export function repairBranchName(incidentId: string, attempt: number): string {
   if (!Number.isSafeInteger(attempt) || attempt < 1) throw new Error('Invalid repair attempt');
   return RepairBranchSchema.parse(`nightops/fix-${IncidentIdSchema.parse(incidentId).toLowerCase()}-a${String(attempt)}`);

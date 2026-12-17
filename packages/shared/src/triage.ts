@@ -58,6 +58,30 @@ export const RunEventRecordSchema = z.strictObject({
   workflowRunId: text.optional(),
   checkpointId: text.optional(),
   details: z.record(z.string(), z.json()).optional(),
+  agent: text.optional(),
+  stage: text.optional(),
+  action: text.optional(),
+  durationMs: z.int().nonnegative().optional(),
+  result: text.optional(),
+  error: z.string().optional(),
+  evidenceRefs: z.array(z.string()).optional(),
+});
+
+const count = z.int().nonnegative();
+export const RegressionCheckRecordSchema = z.strictObject({
+  timestamp, durationMs: count, exitCode: z.int(), timedOut: z.boolean(),
+  counts: z.strictObject({ passed: count, failed: count, skipped: count }).nullable(),
+});
+export const ShiftSummarySchema = ShiftRunSchema.extend({
+  targetDurationMinutes: z.number().positive(),
+  pollIntervalSeconds: z.number().positive(),
+  lastPollAtUtc: timestamp.nullable(),
+  pollCount: count,
+  idlePollCount: count,
+  activePollCount: count,
+  regressionChecks: z.array(RegressionCheckRecordSchema),
+  counts: z.strictObject({ incidentsTotal: count, repairsVerified: count, recoveryEvents: count, agentActions: count }),
+  incidents: z.array(z.strictObject({ incidentId: IncidentIdSchema, currentStage: IncidentStateSchema })),
 });
 
 export const SideEffectRecordSchema = z.strictObject({
@@ -73,6 +97,8 @@ export const SideEffectRecordSchema = z.strictObject({
 export type TriageInput = z.infer<typeof TriageInputSchema>;
 export type InvestigationPlan = z.infer<typeof InvestigationPlanSchema>;
 export type ShiftRun = z.infer<typeof ShiftRunSchema>;
+export type ShiftSummary = z.infer<typeof ShiftSummarySchema>;
+export type RegressionCheckRecord = z.infer<typeof RegressionCheckRecordSchema>;
 export type RecoveryEvent = z.infer<typeof RecoveryEventSchema>;
 export type RunEventRecord = z.infer<typeof RunEventRecordSchema>;
 export type SideEffectRecord = z.infer<typeof SideEffectRecordSchema>;

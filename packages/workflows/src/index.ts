@@ -15,6 +15,8 @@ export { AgentWorkflowRunner, defineWorkflow };
 export { NightOpsRemediationCoordinator, type RemediationOptions } from './remediation.js';
 export { NightOpsPipelineCoordinator, type PipelineOptions, type PipelineFailure } from './full-pipeline.js';
 export { NightOpsRecoveryCoordinator } from './reconciliation.js';
+export { discoverRepositoryFailures, type DiscoveryOptions, type DiscoveryResult, type PollError } from './discovery.js';
+export { NightOpsShiftScheduler, type ShiftSchedulerOptions, type RegressionResult } from './scheduler.js';
 
 export function buildTriageWorkflow(sentinel: OmegaAgent, investigator: OmegaAgent) {
   return defineWorkflow({ id: 'nightops-triage', name: 'NightOps triage',
@@ -72,7 +74,7 @@ export class NightOpsTriageCoordinator {
 
   async execute(incident: IncidentRecord, recovering = false): Promise<RecoveryEvent | undefined> {
     const { database, stores, runsDir, sentinelModel, investigatorModel } = this.options;
-    const log = new RunLogWriter(runsDir, incident.runId);
+    const log = new RunLogWriter(runsDir, incident.runId, database.getShiftRun(incident.runId)?.mode);
     const started = performance.now();
     const detectedAtUtc = new Date().toISOString();
     const record = recovering ? await stores.workflowRunStore.get(incident.workflowRunId) : undefined;
@@ -159,6 +161,13 @@ export class NightOpsTriageCoordinator {
         (record?.run.steps.some((step) => step.nodeId === 'sentinel' && step.status === 'succeeded') ?? false) ? ['sentinel'] : [],
       recoveryDurationMs: Math.round(performance.now() - started),
     } : undefined;
+    const logged = new Set(log.readEvents().flatMap((event) =>
+      event.kind === 'agent.completed' && typeof event.details?.runtimeRunId === 'string' ? [event.details.runtimeRunId] : []));
+    for (const { agent, checkpointId, runtimeRunId, status, startedAtUtc, endedAtUtc } of database.listAgentRuns(incident.incidentId)) {
+      if (!logged.has(runtimeRunId)) log.writeEvent({ runId: incident.runId, incidentId: incident.incidentId, workflowRunId: incident.workflowRunId,
+        checkpointId, kind: 'agent.completed', timestamp: new Date().toISOString(), agent, stage, action: 'run-agent', result: status,
+        durationMs: Math.max(0, Date.parse(endedAtUtc) - Date.parse(startedAtUtc)), details: { runtimeRunId } });
+    }
     database.transaction(() => {
       database.updateIncidentStage(incident.incidentId, stage, plan);
       if (recovery) database.recordRecoveryEvent(recovery);

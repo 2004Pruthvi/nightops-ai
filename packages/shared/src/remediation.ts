@@ -24,7 +24,8 @@ export const SonarReportSchema = z.strictObject({
   status: z.enum(['PENDING', 'UNAVAILABLE', 'ERROR', 'WARN', 'OK']), notes: text,
   analysisId: text.min(1).optional(), ceTaskId: text.min(1).optional(), gateUrl: z.url().optional(),
   conditions: z.array(z.strictObject({ metricKey: text, status: text, actualValue: text.optional(), errorThreshold: text.optional() })).optional(),
-  issues: z.array(z.strictObject({ key: text, rule: text, component: text, message: text, line: id.optional() })).optional(),
+  issues: z.array(z.object({ key: text, rule: text, component: text, message: text, line: id.optional(),
+    type: text.optional(), impacts: z.array(z.object({ softwareQuality: text })).optional() })).optional(),
 });
 
 export const TestCountsSchema = z.strictObject({ passed: count, failed: count, skipped: count });
@@ -42,7 +43,8 @@ export const VerificationVerdictSchema = z.strictObject({
 });
 export const GitHubFailedRunSchema = z.object({
   id, name: text, head_sha: CommitShaSchema, html_url: z.url(), conclusion: z.literal('failure'),
-  head_branch: text.nullable().optional(), updated_at: text.optional(),
+  head_branch: text.nullable().optional(), updated_at: text.optional(), event: text.optional(),
+  head_repository: z.object({ full_name: text }).nullish(),
 });
 export const PullRequestResultSchema = z.strictObject({
   number: id, nodeId: text.min(1), url: z.url(), branchName: RepairBranchSchema,

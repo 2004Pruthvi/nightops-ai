@@ -17,8 +17,8 @@
 | Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[x]` Completed |
 | Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[x]` Completed |
 | Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[x]` Completed |
-| Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[ ]` Next |
-| Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[ ]` Pending |
+| Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[~]` In Progress (Code Ready — Ready to Launch >=6h Run) |
+| Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[ ]` Next |
 | Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Antigravity Review | `[ ]` Pending |
 | Phase 10 | README, Submission Checklist, Honest Feedback & 3-Min Demo Script | Antigravity + **Tirion** | `[ ]` Pending |
 
@@ -76,8 +76,8 @@
 - [x] Implement duplicate incident, duplicate branch, duplicate PR, rate-limit, invalid-credential, Tirion-timeout, and unknown/malformed quality-gate tests (`tests/integration/resilience-edge-cases.test.ts`, `tests/unit/sonarqube-client.test.ts`).
 
 ### Phase 7 — Genuine 6+ Hour Unattended Overnight Run
-- [ ] Implement overnight scheduler (`DurableRunDueTaskScheduler` / interval loop, default 7h target, 10–15 min polling cadence) + append-only `runs/<run-id>/events.jsonl`, `recovery.jsonl`, `summary.json`, `incidents/`, `morning-report.md`.
-- [ ] Implement `scripts/validate-run-evidence.ts` to audit run timestamps, elapsed duration, credential redaction, and honest idle periods.
+- [x] Implement overnight scheduler (`NightOpsShiftScheduler` via Omega `DurableRunDueTaskScheduler` / `DurableRunController` + `SqliteDurableRunStore`, default 7h target / 10 min polling cadence) + live GitHub/Sonar discovery (`discoverRepositoryFailures`) + append-only `runs/<run-id>/{events.jsonl,recovery.jsonl,summary.json,incidents/*.json,morning-report.md}` and `runs/night-shift.log` (`packages/workflows/src/{scheduler,discovery}.ts`, `apps/worker/src/{index,cli}.ts`, `packages/persistence/src/run-log.ts`).
+- [x] Implement `scripts/validate-run-evidence.ts` & `packages/reporting/src/evidence-validator.ts` (`npm run validate:run`) to audit monotonic UTC timestamps, elapsed duration (>=6h), `DEMO` exclusion, credential redaction, and work summary.
 - [ ] Launch genuine >= 6-hour (7h target) unattended run early against target repository and preserve complete evidence in `runs/`.
 
 ### Phase 8 — SRE Command Center Dashboard & Demo Mode (Tirion)

@@ -114,6 +114,12 @@ export class NightOpsDatabase {
     return row && decode(ShiftRunSchema, row.payload);
   }
 
+  getLatestIncompleteShiftRun(): ShiftRun | undefined {
+    const row = this.db.prepare(`SELECT payload FROM shift_runs WHERE json_extract(payload, '$.mode') = 'SHIFT'
+      AND json_extract(payload, '$.status') IN ('RUNNING', 'INTERRUPTED') ORDER BY rowid DESC LIMIT 1`).get();
+    return row && decode(ShiftRunSchema, row.payload);
+  }
+
   listShiftRuns(): ShiftRun[] {
     return this.db.prepare('SELECT payload FROM shift_runs ORDER BY rowid').all().map((row) => decode(ShiftRunSchema, row.payload));
   }
@@ -176,6 +182,11 @@ export class NightOpsDatabase {
     const rows = runId === undefined ? this.db.prepare('SELECT * FROM incidents ORDER BY rowid').all()
       : this.db.prepare('SELECT * FROM incidents WHERE run_id = ? ORDER BY rowid').all(runId);
     return rows.map(incidentFromRow);
+  }
+
+  countIncidentsByStage(): Partial<Record<IncidentState, number>> {
+    return Object.fromEntries(this.db.prepare('SELECT current_stage, COUNT(*) AS total FROM incidents GROUP BY current_stage').all()
+      .map(({ current_stage, total }) => [IncidentStateSchema.parse(current_stage), z.int().nonnegative().parse(total)]));
   }
 
   saveIncidentCheckpoint(checkpoint: StoredCheckpoint): void {

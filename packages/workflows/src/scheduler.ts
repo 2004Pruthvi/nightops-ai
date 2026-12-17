@@ -1,0 +1,251 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { DurableRunController, DurableRunDueTaskScheduler, OmegaRuntime, planOmegaDurableTaskSchedule,
+  runDueOmegaDurableTaskSchedules, type AgentSpec, type DurableRunRecord, type OmegaDurableTaskSchedule } from '@future-agi/omega-core';
+import { RunLogWriter, type NightOpsDatabase, type OmegaWorkflowStores } from '@nightops/persistence';
+import { composeMorningReport, writeMorningReportArtifacts } from '@nightops/reporting';
+import { RegressionCheckRecordSchema, ShiftSummarySchema, createRunId, redactJsonRecord, redactSecrets,
+  type RecoveryEvent, type RunEventRecord, type ShiftRun, type ShiftSummary, type TestCounts } from '@nightops/shared';
+import type { DiscoveryResult } from './discovery.js';
+import type { PipelineFailure } from './full-pipeline.js';
+
+export interface RegressionResult { exitCode: number; counts: TestCounts | null; timedOut?: boolean }
+export interface ShiftSchedulerOptions {
+  database: NightOpsDatabase;
+  stores: Pick<OmegaWorkflowStores, 'durableRunStore'>;
+  runsDir: string;
+  reportsDir?: string;
+  discover: () => Promise<DiscoveryResult>;
+  runPipeline: (runId: string, failures: readonly PipelineFailure[], signal?: AbortSignal) => Promise<unknown>;
+  reconcile?: (runId: string, signal?: AbortSignal) => Promise<readonly RecoveryEvent[]>;
+  runRegressionCheck?: (signal?: AbortSignal) => Promise<RegressionResult>;
+  durationMinutes?: number;
+  pollIntervalSeconds?: number;
+  maxCycles?: number;
+  once?: boolean;
+  recover?: boolean;
+  closeoutOnly?: boolean;
+  regressionEveryCycles?: number;
+  signal?: AbortSignal;
+  now?: () => Date;
+}
+
+const taskId = 'nightops-poll';
+const task: AgentSpec = { id: taskId, name: 'NightOps poll', instructions: 'Host-executed shift poll; no model or tools are used.', model: 'host' };
+const staleMs = 30_000;
+const polling = new Set(['IDLE_POLL', 'ACTIVE_POLL', 'POLL_ERROR']);
+const message = (error: unknown) => redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 2_048);
+
+export class NightOpsShiftScheduler {
+  private readonly now: () => Date;
+  private readonly duration: number;
+  private readonly pollSeconds: number;
+  private readonly limit: number;
+  private readonly regressionCadence: number;
+  private readonly controller: DurableRunController;
+  private readonly queue: DurableRunDueTaskScheduler;
+  private running = false;
+
+  constructor(private readonly options: ShiftSchedulerOptions) {
+    this.now = options.now ?? (() => new Date());
+    this.duration = options.durationMinutes ?? 420;
+    this.pollSeconds = options.pollIntervalSeconds ?? 600;
+    this.limit = options.closeoutOnly ? 0 : options.once ? 1 : options.maxCycles ?? Number.MAX_SAFE_INTEGER;
+    this.regressionCadence = options.regressionEveryCycles ?? 6;
+    if (![this.duration * 60_000, this.pollSeconds * 1_000].every((ms) => Number.isFinite(ms) && ms >= 1 && ms <= 2_147_483_647) ||
+        !Number.isSafeInteger(this.limit) || this.limit < 0 || !Number.isSafeInteger(this.regressionCadence) || this.regressionCadence < 1) {
+      throw new Error('Invalid shift duration, poll interval or cycle count');
+    }
+    this.controller = new DurableRunController({ runtime: new OmegaRuntime({ autoTracing: false }), store: options.stores.durableRunStore });
+    this.queue = new DurableRunDueTaskScheduler({ controller: this.controller, resolveRun: (plan) => ({
+      agent: task, input: { input: 'Poll the allowlisted repositories.', sessionId: plan.scheduleId },
+      metadata: { shiftId: plan.scheduleId, sequence: plan.metadata?.sequence ?? 0 },
+    }) });
+  }
+
+  async run(): Promise<ShiftSummary> {
+    if (this.running) throw new Error('Shift scheduler already running');
+    this.running = true;
+    try { return await this.monitor(); }
+    finally { this.running = false; }
+  }
+
+  private async monitor(): Promise<ShiftSummary> {
+    const { database, runsDir, signal } = this.options;
+    const prior = this.options.recover === false ? undefined : database.getLatestIncompleteShiftRun();
+    const startedAtUtc = this.now().toISOString();
+    const shift = prior ? database.updateShiftRun(prior.runId, { status: 'RUNNING', endedAtUtc: null }) :
+      database.createShiftRun({ runId: createRunId(), mode: 'SHIFT', status: 'RUNNING', startedAtUtc, endedAtUtc: null });
+    const log = new RunLogWriter(runsDir, shift.runId, shift.mode);
+    log.writeEvent({ runId: shift.runId, kind: 'shift.started', timestamp: startedAtUtc,
+      details: { mode: shift.mode, resumed: prior !== undefined } });
+    let summary = this.persist(log, shift);
+    const deadline = Date.parse(shift.startedAtUtc) + this.duration * 60_000;
+    try {
+      for (let cycle = 0; cycle < this.limit && !signal?.aborted && this.now().getTime() < deadline;) {
+        const schedule: OmegaDurableTaskSchedule = { scheduleId: shift.runId, taskId, cadence: 'interval',
+          intervalMs: Math.ceil(this.pollSeconds * 1_000), epochPrefix: `${taskId}-${String(summary.pollCount)}`,
+          metadata: { sequence: summary.pollCount }, ...(summary.lastPollAtUtc === null ? {} : { lastRunAt: summary.lastPollAtUtc }) };
+        const now = this.now();
+        const plan = planOmegaDurableTaskSchedule({ schedule, now: now.toISOString() });
+        // A resumed shift may poll immediately; unfinished queued epochs keep their original identity.
+        const force = prior !== undefined && cycle === 0;
+        const pending = await this.pending(shift.runId, summary.pollCount);
+        if (!plan.due && !force && !pending) {
+          const next = plan.dueState.nextRunAt;
+          if (!next) throw new Error('Interval schedule has no next tick');
+          await delay(Math.max(1, Math.min(Date.parse(next), deadline) - now.getTime()), undefined, { signal });
+          continue;
+        }
+        signal?.throwIfAborted();
+        let epoch = pending;
+        if (!epoch) {
+          const receipt = await runDueOmegaDurableTaskSchedules({ schedules: [schedule], queue: this.queue, now: now.toISOString(), force });
+          const key = receipt.records[0]?.scheduleRunKey;
+          epoch = (await this.controller.store.list('queued')).find((entry) => entry.metadata?.durableTaskScheduleRunKey === key && entry.metadata?.shiftId === shift.runId);
+        }
+        if (!epoch) throw new Error('Due shift epoch was not queued');
+        await this.executeEpoch(log, epoch);
+        cycle++;
+        if ((summary.pollCount + 1) % this.regressionCadence === 0 && !signal?.aborted) await this.regression(log, summary.pollCount + 1);
+        summary = this.persist(log, shift);
+      }
+      if (signal?.aborted) return this.finish(log, shift, 'INTERRUPTED');
+      // Resume/closeout must also reconcile when the original wall-clock deadline already passed.
+      if (this.hasWork(shift.runId)) await this.work(log, false);
+      signal?.throwIfAborted();
+      if (!log.readEvents().some((event) => event.kind === 'regression.checked' && event.details?.pollCount === summary.pollCount)) {
+        await this.regression(log, summary.pollCount);
+      }
+      signal?.throwIfAborted();
+      return this.finish(log, shift, 'COMPLETED');
+    } catch (error) {
+      const interrupted = this.finish(log, shift, 'INTERRUPTED', signal?.aborted ? undefined : message(error));
+      if (signal?.aborted) return interrupted;
+      throw error;
+    }
+  }
+
+  private async pending(runId: string, sequence: number): Promise<DurableRunRecord | undefined> {
+    const store = this.options.stores.durableRunStore;
+    const records = (await store.list()).filter((entry) => entry.metadata?.shiftId === runId && entry.metadata.sequence === sequence);
+    const running = records.find((entry) => entry.status === 'running');
+    if (running) {
+      const now = Date.now();
+      const recovered = await store.recoverStale(running.id, running.startedAt,
+        { status: 'queued', reason: 'Recovering an orphaned shift poll' }, { status: 'queued' }, now - staleMs);
+      if (!recovered) throw new Error('A shift poll still has a live claim; retry resume after its heartbeat expires');
+      return recovered;
+    }
+    return records.find((entry) => entry.status === 'queued');
+  }
+
+  private async executeEpoch(log: RunLogWriter, epoch: DurableRunRecord): Promise<void> {
+    // A poll is deterministic host work. Claim the Omega run explicitly rather than giving a model control of scheduling.
+    const claimed = await this.controller.claim(epoch.id);
+    const started = performance.now();
+    const store = this.options.stores.durableRunStore;
+    let heartbeat = Promise.resolve();
+    const timer = setInterval(() => {
+      heartbeat = store.heartbeat(claimed.id, claimed.startedAt).then(() => undefined, () => undefined);
+    }, staleMs / 3).unref();
+    try {
+      const result = await this.work(log, true);
+      const kind = result.active ? 'ACTIVE_POLL' : result.errors ? 'POLL_ERROR' : 'IDLE_POLL';
+      this.event(log, kind, { stage: 'POLL', action: 'poll', result: result.active ? 'ACTIVE' : result.errors ? 'ERROR' : 'IDLE',
+        durationMs: Math.round(performance.now() - started), details: { epochRunId: claimed.id } });
+      await this.controller.complete(claimed.id, { id: claimed.id, traceId: claimed.traceId, agentId: taskId,
+        sessionId: claimed.sessionId, content: kind, messages: [], toolResults: [], learningItems: [], memoriesWritten: [] });
+    } catch (error) {
+      await this.controller.fail(claimed.id, message(error));
+      throw error;
+    } finally {
+      clearInterval(timer);
+      await heartbeat;
+    }
+  }
+
+  private hasWork(runId: string): boolean {
+    return this.options.database.listIncidents(runId).some(({ currentStage }) => currentStage !== 'COMPLETED');
+  }
+
+  private async work(log: RunLogWriter, discover: boolean): Promise<{ active: boolean; errors: boolean }> {
+    const { signal, reconcile, runPipeline } = this.options;
+    const existing = this.hasWork(log.runId);
+    const recovered = existing ? await reconcile?.(log.runId, signal) : undefined;
+    signal?.throwIfAborted();
+    const { failures, pollErrors } = discover ? await this.options.discover() : { failures: [], pollErrors: [] };
+    signal?.throwIfAborted();
+    for (const { repository, source, error } of pollErrors) this.event(log, 'poll.source_error', { stage: 'DISCOVERY', action: source,
+      result: 'ERROR', error, details: { repository } });
+    const active = existing || Boolean(recovered?.length) || failures.length > 0;
+    if (active) {
+      await runPipeline(log.runId, failures, signal);
+      this.snapshot(log);
+      this.report(log);
+    }
+    return { active, errors: pollErrors.length > 0 };
+  }
+
+  private async regression(log: RunLogWriter, pollCount: number): Promise<void> {
+    const { runRegressionCheck, signal } = this.options;
+    if (!runRegressionCheck || signal?.aborted || this.hasWork(log.runId)) return;
+    const started = performance.now();
+    let result: RegressionResult;
+    let error: string | undefined;
+    try { result = await runRegressionCheck(signal); }
+    catch (cause) {
+      if (signal?.aborted) return;
+      result = { exitCode: 1, counts: null };
+      error = message(cause);
+    }
+    this.event(log, 'regression.checked', { stage: 'REGRESSION', action: 'regression-check', error,
+      result: result.exitCode === 0 && !result.timedOut ? 'PASSED' : 'FAILED', durationMs: Math.round(performance.now() - started),
+      details: { exitCode: result.exitCode, timedOut: result.timedOut ?? false, counts: result.counts, pollCount } });
+  }
+
+  private finish(log: RunLogWriter, shift: ShiftRun, status: 'COMPLETED' | 'INTERRUPTED', error?: string): ShiftSummary {
+    this.snapshot(log);
+    const endedAtUtc = this.now().toISOString();
+    if (status === 'COMPLETED') this.report(log, endedAtUtc);
+    const final = { ...shift, status, endedAtUtc };
+    log.writeEvent({ runId: shift.runId, timestamp: endedAtUtc, kind: `shift.${status.toLowerCase()}`, result: status, error });
+    const summary = this.persist(log, final);
+    this.options.database.updateShiftRun(shift.runId, final);
+    return summary;
+  }
+
+  private snapshot(log: RunLogWriter): void {
+    const { database } = this.options;
+    for (const incident of database.listIncidents(log.runId)) {
+      const { incidentId } = incident;
+      log.writeIncidentSnapshot(incidentId, { incident, passport: database.getEvidencePassport(incidentId) ?? null,
+        checkpoints: database.listIncidentCheckpoints(incidentId), agentRuns: database.listAgentRuns(incidentId) });
+    }
+  }
+
+  private report(log: RunLogWriter, endingAt?: string): void {
+    const { database, reportsDir = 'reports' } = this.options;
+    const report = composeMorningReport(database, log.runId, this.now(), endingAt);
+    writeMorningReportArtifacts({ report, reportsDir, runDirectory: log.directory });
+  }
+
+  private persist(log: RunLogWriter, shift: ShiftRun): ShiftSummary {
+    const { database } = this.options;
+    const events = log.readEvents();
+    const polls = events.filter(({ kind }) => polling.has(kind));
+    const incidents = database.listIncidents(shift.runId).map(({ incidentId, currentStage }) => ({ incidentId, currentStage }));
+    const summary = ShiftSummarySchema.parse({ ...shift, targetDurationMinutes: this.duration, pollIntervalSeconds: this.pollSeconds,
+      lastPollAtUtc: polls.at(-1)?.timestamp ?? null, pollCount: polls.length, idlePollCount: polls.filter(({ kind }) => kind === 'IDLE_POLL').length,
+      activePollCount: polls.filter(({ kind }) => kind === 'ACTIVE_POLL').length, incidents,
+      regressionChecks: events.filter(({ kind }) => kind === 'regression.checked').map(({ timestamp, durationMs, details }) =>
+        RegressionCheckRecordSchema.parse({ timestamp, durationMs, exitCode: details?.exitCode, timedOut: details?.timedOut, counts: details?.counts })),
+      counts: { incidentsTotal: incidents.length, repairsVerified: database.listEvidencePassports(shift.runId).filter(({ outcomeStage }) => outcomeStage === 'PR_READY').length,
+        recoveryEvents: database.listRecoveryEvents(shift.runId).length, agentActions: events.filter(({ agent }) => agent !== undefined).length } });
+    log.writeSummary(redactJsonRecord(summary));
+    return summary;
+  }
+
+  private event(log: RunLogWriter, kind: string, fields: Omit<RunEventRecord, 'runId' | 'timestamp' | 'kind'>): void {
+    log.writeEvent({ ...fields, runId: log.runId, kind, timestamp: this.now().toISOString() });
+  }
+}

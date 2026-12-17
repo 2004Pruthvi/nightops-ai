@@ -19,11 +19,11 @@ it('serves a keyless health endpoint', async () => {
 
 it('routes help, fresh status, idle shift, resume, demo and invalid arguments', async () => {
   const root = mkdtempSync(join(tmpdir(), 'nightops-cli-'));
-  const run = (command: string) => routeWorkerCli([command, '--workspace', root, '--json']);
+  const run = (command: string, ...flags: string[]) => routeWorkerCli([command, '--workspace', root, '--json', ...flags]);
   try {
     expect((await routeWorkerCli(['--help'])).message).toContain('shift:resume');
     expect(JSON.parse((await run('shift:status')).message)).toMatchObject({ shifts: 0, incidents: 0, checkpoints: 0, recoveryEvents: 0 });
-    expect((await run('shift:start')).exitCode).toBe(0);
+    expect(await run('shift:start', '--once', '--offline')).toMatchObject({ exitCode: 0 });
     expect(JSON.parse((await run('shift:resume')).message)).toEqual({ resumed: 0 });
     const demo = ShiftRunSchema.parse(JSON.parse((await run('demo')).message));
     expect(demo.mode).toBe('DEMO');

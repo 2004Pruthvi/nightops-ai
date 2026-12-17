@@ -18,7 +18,7 @@ const restartable = new Set(['sandbox_baseline', 'tirion_repair', 'git_commit_pa
 export class RemediationLedger {
   private readonly log: RunLogWriter;
   constructor(private readonly db: NightOpsDatabase, runsDir: string, private readonly identity: IncidentRecord) {
-    this.log = new RunLogWriter(runsDir, identity.runId);
+    this.log = new RunLogWriter(runsDir, identity.runId, db.getShiftRun(identity.runId)?.mode);
   }
 
   current(): IncidentRecord {
@@ -52,6 +52,8 @@ export class RemediationLedger {
     const checkpoint = this.db.getLatestIncidentCheckpoint(incidentId);
     if (!checkpoint) throw new Error('Cannot record an agent run without an incident checkpoint');
     this.db.recordAgentRun({ runtimeRunId, startedAtUtc, endedAtUtc, incidentId, checkpointId: checkpoint.checkpointId, agent, status });
+    this.log.writeEvent({ ...this.event('agent.completed', { runtimeRunId }, checkpoint.checkpointId), agent,
+      stage: checkpoint.currentStage, action: 'run-agent', result: status, durationMs: Math.max(0, Date.parse(endedAtUtc) - Date.parse(startedAtUtc)) });
   }
 
   updateFields(fields: RemediationFields): void { this.db.updateRemediationFields(this.identity.incidentId, fields); }

@@ -1,5 +1,6 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": { "rootDir": "..", "outDir": "../dist/tooling", "tsBuildInfoFile": "../dist/tooling/build.tsbuildinfo" },
-  "include": ["*.ts", "../vitest.config.mts"]
+  "include": ["*.ts", "../vitest.config.mts"],
+  "references": [{ "path": "../packages/reporting" }]
 }

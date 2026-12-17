@@ -179,3 +179,15 @@ Executed via Tirion session `sess_bd7c455718db7a0a` (`--prompt` from `.tirion/pr
 - `packages/integrations`: `inspectRepairBranchState`, `restoreRepairWorktree`, `resetWorktreeToBase` in `git-worktree.ts`; `findPullRequestByBranch(..., expectedBase)` in `github.ts`; expanded `sonarqube.ts` gate checks.
 - `packages/workflows`: `NightOpsRecoveryCoordinator` (`reconcileAndResumeIncidents` in `reconciliation.ts`) reconciling worktree/branch commits, dirty checkouts, verification state, pushed branches, Draft PRs, and Ready PR promotions across `DETECTED..PR_READY` and recording `recovery_events` + `recovery.jsonl`.
 - `tests/recovery` & `tests/integration`: 5 real OS-kill remediation crash scenarios (`remediation-crash.test.ts`, `remediation-child.ts`, `remediation-fixture.ts`) + `resilience-edge-cases.test.ts` (duplicate PR/branch/incident, 401/403/429 rate-limit, Sonar UNKNOWN/WARN/NONE/MALFORMED/ABORT, bounded Tirion timeout retries, secret redaction).
+
+---
+
+## Phase 7 Prompt — 7-Hour Overnight Scheduler, Live Failure Discovery, `runs/night-shift.log` & Evidence Validator
+
+Executed via Tirion session `sess_4c0f096df3173ff4` (`--prompt` from `.tirion/prompts/phase-7.txt`, `--shell-sandbox off`) implementing:
+- `packages/shared`: structured observability fields on `RunEventRecordSchema`, `ShiftSummarySchema`, `RegressionCheckRecordSchema`, `GitHubFailedRunSchema` fork/event fields.
+- `packages/persistence`: `openOmegaWorkflowStores` extended with Omega `SqliteDurableRunStore`, `RunLogWriter.writeIncidentSnapshot` & `SHIFT`-only `night-shift.log` mirror, `NightOpsDatabase` helpers.
+- `packages/integrations`: `readCheckoutIdentity` (`git-worktree.ts`) and expanded GitHub/Sonar metadata handling.
+- `packages/workflows`: `NightOpsShiftScheduler` (`scheduler.ts`) using `@future-agi/omega-core` `DurableRunController`, `DurableRunDueTaskScheduler`, and `runDueOmegaDurableTaskSchedules` + `discoverRepositoryFailures` (`discovery.ts`) + `NightOpsPipelineCoordinator.runCycle`.
+- `packages/reporting` & `scripts`: `validateRunEvidence` (`evidence-validator.ts`) and `scripts/validate-run-evidence.ts` CLI (`npm run validate:run`).
+- `apps/worker` & `tests`: wired `shift:start` / `shift:resume` / `shift:status` / `demo` CLI flags (`--once`, `--duration-minutes`, `--poll-seconds`, `--continue`, `--offline`, `--no-recover`) + `tests/unit/scheduler-evidence.test.ts` & updated `tests/unit/apps.test.ts`.

@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:recovery": "vitest run tests/recovery --maxWorkers=1",
+    "validate:run": "node --import tsx scripts/validate-run-evidence.ts",
     "shift:start": "node --env-file-if-exists=.env --import tsx apps/worker/src/cli.ts shift:start",
     "shift:status": "node --env-file-if-exists=.env --import tsx apps/worker/src/cli.ts shift:status",
     "shift:resume": "node --env-file-if-exists=.env --import tsx apps/worker/src/cli.ts shift:resume",

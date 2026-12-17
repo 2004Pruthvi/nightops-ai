@@ -36,8 +36,17 @@ export class NightOpsPipelineCoordinator {
     this.recovery = new NightOpsRecoveryCoordinator(remediation, this.triage, this.remediation);
   }
 
-  /** Process a batch for an existing shift and close out its persisted outcomes. Retry closeout with an empty batch. */
-  async run(runId: string, failures: readonly PipelineFailure[] = []): Promise<MorningReport> {
+  /** Process a batch and close the shift. Retry closeout with an empty batch. */
+  run(runId: string, failures: readonly PipelineFailure[] = []): Promise<MorningReport> {
+    return this.process(runId, failures, true);
+  }
+
+  /** Publish the current outcomes without closing intake or replacing the scheduler summary. */
+  runCycle(runId: string, failures: readonly PipelineFailure[], signal?: AbortSignal): Promise<MorningReport> {
+    return this.process(runId, failures, false, signal);
+  }
+
+  private async process(runId: string, failures: readonly PipelineFailure[], close: boolean, signal?: AbortSignal): Promise<MorningReport> {
     const { database, runsDir } = this.options;
     const shift = database.getShiftRun(runId);
     if (!shift) throw new Error('Shift run not found');
@@ -45,7 +54,8 @@ export class NightOpsPipelineCoordinator {
     if (this.activeRuns.has(runId)) throw new Error('Shift pipeline is already running');
     this.activeRuns.add(runId);
     try {
-      await this.processIncidents(runId, failures);
+      await this.processIncidents(runId, failures, close, signal);
+      signal?.throwIfAborted();
       const recoveryEvents = database.listAllRecoveryEvents(runId);
       database.transaction(() => {
         for (const incident of database.listIncidents(runId)) {
@@ -57,18 +67,22 @@ export class NightOpsPipelineCoordinator {
           database.upsertEvidencePassport(buildEvidencePassport({ shift, incident, recoveryEvents,
             checkpoints: database.listIncidentCheckpoints(incident.incidentId), agentRuns: database.listAgentRuns(incident.incidentId) }));
         }
-        if (shift.endedAtUtc === null) database.updateShiftRun(runId, { status: 'RUNNING', endedAtUtc: new Date().toISOString() });
+        if (close && shift.endedAtUtc === null) database.updateShiftRun(runId, { status: 'RUNNING', endedAtUtc: new Date().toISOString() });
       });
-      return await this.brief(new RunLogWriter(runsDir, runId));
+      return await this.brief(new RunLogWriter(runsDir, runId, shift.mode), close);
     } finally { this.activeRuns.delete(runId); }
   }
 
-  private async processIncidents(runId: string, failures: readonly PipelineFailure[]): Promise<void> {
+  private async processIncidents(runId: string, failures: readonly PipelineFailure[], reconcile: boolean, signal?: AbortSignal): Promise<void> {
     const { database, remediation: { github } } = this.options;
     for (const { input } of failures) github.assertAllowedRepo(input.repository);
-    await this.recovery.reconcileAndResumeIncidents(runId);
-    for (const { input, workspaceRoot } of failures) await this.triage.run(runId, input, workspaceRoot);
+    if (reconcile) await this.recovery.reconcileAndResumeIncidents(runId, signal);
+    for (const { input, workspaceRoot } of failures) {
+      signal?.throwIfAborted();
+      await this.triage.run(runId, input, workspaceRoot);
+    }
     for (const incident of database.listIncidents(runId)) {
+      signal?.throwIfAborted();
       if (!remediationStages.has(incident.currentStage)) continue;
       if (incident.plan?.repairEligibility === 'ELIGIBLE') await this.remediation.run(incident.incidentId);
       else if (incident.currentStage === 'INVESTIGATED') database.updateIncidentStage(incident.incidentId, 'ESCALATED');
@@ -92,7 +106,7 @@ export class NightOpsPipelineCoordinator {
     return stored;
   }
 
-  private async brief(log: RunLogWriter): Promise<MorningReport> {
+  private async brief(log: RunLogWriter, close: boolean): Promise<MorningReport> {
     const { database, morningBriefingModel, reportsDir = 'reports' } = this.options;
     const { runId } = log;
     const state: { report?: MorningReport; lessons?: Promise<number>; lessonsDone: boolean; written: boolean } = {
@@ -117,8 +131,10 @@ export class NightOpsPipelineCoordinator {
     const { report, written } = state;
     if (!report || !written) throw new Error('Morning Briefing did not write the shift artifacts');
     const { runtimeRunId, startedAtUtc, endedAtUtc } = audit;
+    log.writeEvent({ runId, kind: 'morning-briefing.completed', timestamp: endedAtUtc, agent: 'morning-briefing',
+      stage: 'REPORTING', action: 'write-artifacts', result: 'SUCCEEDED', details: { runtimeRunId, startedAtUtc, mode: report.mode } });
     this.completeIncidents(log);
-    log.writeEvent({ runId, kind: 'morning-briefing.completed', timestamp: endedAtUtc, details: { runtimeRunId, startedAtUtc, mode: report.mode } });
+    if (!close) return report;
     const shift = database.updateShiftRun(runId, { status: 'COMPLETED', endedAtUtc: report.endedAtUtc });
     log.writeSummary({ ...shift, generatedAtUtc: report.generatedAtUtc, counts: report.counts,
       incidents: database.listIncidents(runId).map(({ incidentId, currentStage }) => ({ incidentId, currentStage })),

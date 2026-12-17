@@ -6,11 +6,13 @@ import { MORNING_HEADLINE, MorningReportSchema, redactJsonRecord, type MorningRe
 import { renderMorningReportHtml, renderMorningReportMarkdown } from './render.js';
 
 export { renderMorningReportHtml, renderMorningReportMarkdown };
+export { validateRunEvidence, RunEvidenceValidationSchema, type RunEvidenceOptions, type RunEvidenceValidation } from './evidence-validator.js';
 
-export function composeMorningReport(database: NightOpsDatabase, runId: string, generatedAt = new Date()): MorningReport {
+export function composeMorningReport(database: NightOpsDatabase, runId: string, generatedAt = new Date(), endingAt?: string): MorningReport {
   const shift = database.getShiftRun(runId);
   if (!shift) throw new Error('Cannot report on an unknown shift');
-  const { mode, startedAtUtc, endedAtUtc } = shift;
+  const { mode, startedAtUtc } = shift;
+  const endedAtUtc = endingAt ?? shift.endedAtUtc;
   const incidents = database.listIncidents(runId);
   const passports = database.listEvidencePassports(runId);
   const reported = new Set(passports.map(({ incidentId }) => incidentId));
