@@ -191,3 +191,13 @@ Executed via Tirion session `sess_4c0f096df3173ff4` (`--prompt` from `.tirion/pr
 - `packages/workflows`: `NightOpsShiftScheduler` (`scheduler.ts`) using `@future-agi/omega-core` `DurableRunController`, `DurableRunDueTaskScheduler`, and `runDueOmegaDurableTaskSchedules` + `discoverRepositoryFailures` (`discovery.ts`) + `NightOpsPipelineCoordinator.runCycle`.
 - `packages/reporting` & `scripts`: `validateRunEvidence` (`evidence-validator.ts`) and `scripts/validate-run-evidence.ts` CLI (`npm run validate:run`).
 - `apps/worker` & `tests`: wired `shift:start` / `shift:resume` / `shift:status` / `demo` CLI flags (`--once`, `--duration-minutes`, `--poll-seconds`, `--continue`, `--offline`, `--no-recover`) + `tests/unit/scheduler-evidence.test.ts` & updated `tests/unit/apps.test.ts`.
+
+---
+
+## Phase 8 — SRE Command Center Dashboard, Fastify SSE API & Playwright E2E (Implemented via Tirion `sess_88bbea8cf18ce75b`)
+- **Prompt file:** `.tirion/prompts/phase-8.txt`
+- **Artifacts delivered by Tirion:**
+  - `apps/api/src/`: `index.ts`, `server.ts`, `data-service.ts`, `agents.ts`, `approval.ts`, `read-artifacts.ts`, `reports.ts`, `sse.ts`, `static-assets.ts`
+  - `apps/dashboard/src/`: `index.tsx`, `styles.css`, `api/{client,types,use-resource}.ts`, `components/{DiffViewer,LayoutShell,Passport,StatusBadge,ui}.tsx`, `pages/{OperationsOverviewPage,AgentControlRoomPage,IncidentExplorerPage,RecoveryTimelinePage,MorningReportPage}.tsx`
+  - `packages/persistence/src/control-store.ts`, `apps/worker/src/demo.ts`, `playwright.config.ts`
+  - Tests: `tests/unit/api-server.test.ts`, `tests/unit/dashboard.test.tsx`, `tests/unit/dashboard-fixture.ts`, `tests/e2e/dashboard.spec.ts`

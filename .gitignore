@@ -11,3 +11,5 @@ coverage/
 .nightops/
 .scannerwork/
 .tirion/
+test-results/
+playwright-report/

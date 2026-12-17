@@ -6,7 +6,7 @@ export default defineConfig({
   test: {
     // Leave capacity for subprocesses and SQLite writes in integration and recovery tests.
     maxWorkers: 2,
-    include: ['tests/**/*.test.ts', 'sandbox/deployment-service/tests/**/*.test.ts'],
+    include: ['tests/**/*.test.{ts,tsx}', 'sandbox/deployment-service/tests/**/*.test.ts'],
     coverage: {
       provider: 'v8',
       include: ['packages/*/src/**/*.ts', 'apps/*/src/**/*.{ts,tsx}', 'sandbox/deployment-service/src/**/*.ts'],

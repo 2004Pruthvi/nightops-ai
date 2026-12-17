@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { normalizeIncidentEvidence } from '@nightops/agents';
 import { GitHubClient, SonarQubeClient } from '@nightops/integrations';
-import { NightOpsDatabase, RunLogWriter, openOmegaWorkflowStores } from '@nightops/persistence';
+import { NightOpsDatabase, RunLogWriter, openOmegaWorkflowStores, writeShiftControl } from '@nightops/persistence';
 import { validateRunEvidence } from '@nightops/reporting';
 import { createRunId, loadNightOpsConfig, type ShiftSummary } from '@nightops/shared';
 import { NightOpsShiftScheduler, discoverRepositoryFailures } from '@nightops/workflows';
@@ -53,6 +53,40 @@ it('persists Omega epochs, logs honest poll results, interrupts, and resumes the
     expect(readFileSync(join(run.directory, 'incidents', `${incident.incidentId}.json`), 'utf8')).toContain(incident.incidentId);
     expect(readFileSync(join(run.directory, 'morning-report.md'), 'utf8')).toContain('Elapsed:');
   } finally { stores.close(); database.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+it('waits while paused, resumes discovery, and stops with a flushed summary without dispatching a new incident', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'nightops-control-'));
+  const dbPath = join(root, 'worker.sqlite');
+  const runsDir = join(root, 'runs');
+  const controlPath = join(root, 'control.json');
+  const database = new NightOpsDatabase(dbPath);
+  const stores = await openOmegaWorkflowStores(dbPath);
+  const runPipeline = vi.fn(() => Promise.resolve());
+  const discover = vi.fn(() => {
+    writeShiftControl(controlPath, 'STOPPED', 'Stop before dispatch');
+    return Promise.resolve({ failures: [{ input: failure, workspaceRoot: root }], pollErrors: [] });
+  });
+  writeShiftControl(controlPath, 'PAUSED');
+  const scheduler = new NightOpsShiftScheduler({ database, stores, runsDir, controlPath, discover, runPipeline });
+  const run = scheduler.run();
+  try {
+    const shift = database.getLatestShiftRun();
+    if (!shift) throw new Error('Scheduler did not persist the shift');
+    const log = new RunLogWriter(runsDir, shift.runId);
+    expect(log.readEvents().map((event) => event.kind)).toEqual(['shift.started', 'shift.paused']);
+    expect(discover).not.toHaveBeenCalled();
+    writeShiftControl(controlPath, 'RUNNING');
+    const summary = await run;
+    expect(summary).toMatchObject({ runId: shift.runId, status: 'INTERRUPTED', counts: { incidentsTotal: 0 } });
+    expect(discover).toHaveBeenCalledOnce();
+    expect(runPipeline).not.toHaveBeenCalled();
+    expect(log.readEvents().map((event) => event.kind)).toContain('shift.stopped');
+    expect(JSON.parse(readFileSync(join(log.directory, 'summary.json'), 'utf8'))).toMatchObject({ status: 'INTERRUPTED' });
+  } finally {
+    writeShiftControl(controlPath, 'STOPPED');
+    try { await run; } finally { stores.close(); database.close(); rmSync(root, { recursive: true, force: true }); }
+  }
 });
 
 it('polls only allowlisted repositories, bounds and redacts CI evidence, and separately admits maintenance Sonar findings', async () => {

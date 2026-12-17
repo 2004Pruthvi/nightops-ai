@@ -1,0 +1,215 @@
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { defaultControlPath, NightOpsDatabase } from '@nightops/persistence';
+import { buildServer, type AgentsView, type IncidentDetails, type MorningReportView, type Overview, type RecoveryView } from '../../apps/api/src/index.js';
+import { seedDemo } from '../../apps/worker/src/demo.js';
+
+let root: string;
+let app: ReturnType<typeof buildServer>;
+let dbPath: string;
+let runsDir: string;
+let reportsDir: string;
+let site: string;
+const missing = '/api/incidents/INC-20260101-abc';
+
+function build(sseIntervalMs: number) {
+  return buildServer({ dbPath, runsDir, reportsDir, dashboardDistDir: site, sseIntervalMs });
+}
+function sample() {
+  const database = new NightOpsDatabase(dbPath);
+  try {
+    const shift = seedDemo(database, runsDir, reportsDir, root);
+    const incident = database.listIncidents(shift.runId).find((item) => item.currentStage === 'PR_READY');
+    if (!incident) throw new Error('Verified fixture incident missing');
+    return { shift, incident, detail: `/api/incidents/${incident.incidentId}`, eventsPath: join(runsDir, shift.runId, 'events.jsonl') };
+  } finally { database.close(); }
+}
+const approve = (detail: string, payload: object = { status: 'APPROVED' }) => app.inject({ method: 'POST', url: `${detail}/approval`, payload });
+const control = (payload: object) => app.inject({ method: 'POST', url: '/api/control', payload });
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'nightops-api-'));
+  dbPath = join(root, 'nightops.sqlite'); runsDir = join(root, 'runs'); reportsDir = join(root, 'reports'); site = join(root, 'site');
+  app = build(50);
+});
+afterEach(async () => { await app.close(); rmSync(root, { recursive: true, force: true }); });
+
+it('reports an honest empty state without writing SQLite and sends security headers', async () => {
+  const result = await app.inject('/api/overview');
+  expect(result.json<Overview>()).toMatchObject({ hasData: false, shift: null, recentEvents: [] });
+  expect(result.headers['content-security-policy']).toContain("script-src 'self';");
+  expect(result.headers['x-content-type-options']).toBe('nosniff');
+  expect(result.headers['x-frame-options']).toBe('DENY');
+  expect(result.headers['cross-origin-resource-policy']).toBe('same-origin');
+  expect(result.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+  expect((await app.inject('/api/morning-report')).json<MorningReportView>()).toEqual({ hasReport: false, report: null, evidenceValidation: null });
+  expect((await app.inject('/api/morning-report/export')).statusCode).toBe(404);
+  expect((await app.inject(missing)).statusCode).toBe(404);
+  expect((await approve(missing)).statusCode).toBe(404);
+  expect(existsSync(dbPath)).toBe(false);
+});
+
+it('serves static assets and SPA routes without serving outside the site or unknown API routes', async () => {
+  mkdirSync(join(site, 'assets'), { recursive: true });
+  writeFileSync(join(site, 'index.html'), '<!doctype html><title>Test shell</title>');
+  writeFileSync(join(site, 'assets', 'test.js'), 'void 0;');
+  writeFileSync(join(root, 'private.txt'), 'outside the site');
+  expect((await app.inject('/')).body).toContain('Test shell');
+  const asset = await app.inject('/assets/test.js');
+  expect(asset.headers['content-type']).toContain('text/javascript');
+  expect(asset.body).toBe('void 0;');
+  const browser = (url: string) => app.inject({ url, headers: { accept: 'text/html' } });
+  expect((await browser('/agents')).body).toContain('Test shell');
+  expect((await app.inject('/agents')).statusCode).toBe(404);
+  expect((await browser('/api/missing')).json<unknown>()).toEqual({ error: 'Not Found' });
+  for (const url of ['/assets/%2e%2e%2f%2e%2e%2fprivate.txt', '/assets/%5cprivate.txt', '/assets/%00', '/assets/missing.js']) {
+    expect((await browser(url)).statusCode).toBe(404);
+  }
+});
+
+it('reads real SQLite and run evidence across all dashboard views and exports the report', async () => {
+  const { detail } = sample();
+  expect((await app.inject('/api/overview')).json<Overview>()).toMatchObject({ hasData: true, shift: { mode: 'DEMO', status: 'COMPLETED' },
+    kpis: { incidentsDetected: 2, repairsVerified: 1, prsReady: 1, escalations: 1, recoveriesCount: 1, qualityGateStatus: 'OK' },
+    stageDistribution: [{ stage: 'PR_READY', count: 1 }, { stage: 'ESCALATED', count: 1 }] });
+  const agents = (await app.inject('/api/agents')).json<AgentsView>();
+  expect(agents.agents).toHaveLength(5);
+  expect(agents.agents.every((agent) => agent.completedTasksCount === 1 || agent.completedTasksCount === 2)).toBe(true);
+  expect(agents.handoffs).toContainEqual(expect.objectContaining({ agent: 'sentinel', target: 'investigator' }));
+  expect((await app.inject('/api/incidents')).json<{ incidents: IncidentDetails[] }>().incidents).toHaveLength(2);
+  const incident = (await app.inject(detail)).json<IncidentDetails>();
+  expect(incident).toMatchObject({ currentStage: 'PR_READY', attempt: 1, passportPersisted: true, mode: 'DEMO' });
+  expect(incident.checkpoints).toHaveLength(10);
+  expect(incident.recoveryEvents).toHaveLength(1);
+  const recovery = (await app.inject('/api/recovery')).json<RecoveryView>();
+  expect(recovery).toMatchObject({ summary: { totalRecoveries: 1, duplicatesPrevented: 1, runRecoveryLogCount: 1 }, sideEffects: [] });
+  expect(recovery.journal).toContainEqual(expect.objectContaining({ operation: 'create_pr', status: 'SUCCEEDED' }));
+  expect((await app.inject('/api/morning-report')).json<MorningReportView>()).toMatchObject({ hasReport: true,
+    evidenceValidation: { valid: true, mode: 'DEMO', meetsMinimumSixHours: false } });
+  expect(existsSync(join(runsDir, 'night-shift.log'))).toBe(false);
+  for (const format of ['md', 'json', 'html']) {
+    const response = await app.inject(`/api/morning-report/export?format=${format}`);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-disposition']).toContain(`morning-report.${format}`);
+    expect(response.body).toContain(format === 'json' ? 'DEMO' : 'DEMO MODE');
+  }
+  expect((await app.inject('/api/morning-report/export?format=csv')).statusCode).toBe(400);
+  expect((await app.inject('/api/morning-report/export')).headers['content-disposition']).toContain('morning-report.md');
+});
+
+it('validates approval and persists review metadata and a redacted event without invalidating closed-run evidence', async () => {
+  const { incident, detail, eventsPath } = sample();
+  for (const payload of [{ status: 'MERGE' }, { status: 'APPROVED', note: 'x'.repeat(1001) }, { status: 'APPROVED', extra: true }]) {
+    expect((await approve(detail, payload)).statusCode).toBe(400);
+  }
+  const saved = await approve(detail, { status: 'APPROVED', note: 'ghp_fixture123 squ_fixture123' });
+  expect(saved.statusCode).toBe(200);
+  expect(saved.body).toContain('[REDACTED]');
+  expect(saved.body).not.toContain('fixture123');
+  expect(readFileSync(eventsPath, 'utf8')).toContain('human.approval_updated');
+  expect(readFileSync(eventsPath, 'utf8')).not.toContain('fixture123');
+  const report = (await app.inject('/api/morning-report')).json<MorningReportView>();
+  expect(report.evidenceValidation?.valid).toBe(true);
+  expect(report.report?.fixedIncidents[0]?.action.humanApprovalStatus).toBe('APPROVED');
+  const reopened = new NightOpsDatabase(dbPath, { readOnly: true });
+  try {
+    expect(reopened.getEvidencePassport(incident.incidentId)?.nextDeveloperAction.humanApprovalStatus).toBe('APPROVED');
+    expect(reopened.listIncidentEvents(incident.incidentId).at(-1)?.kind).toBe('human.approval_updated');
+  } finally { reopened.close(); }
+});
+
+it('redacts raw log and SQLite fallback events and composes reports when the artifact is unavailable', async () => {
+  const { incident, detail, shift, eventsPath } = sample();
+  const event = { runId: shift.runId, incidentId: incident.incidentId, timestamp: new Date().toISOString(), kind: 'test.event',
+    error: 'ghp_fixture123 squ_fixture123' };
+  appendFileSync(eventsPath, `invalid json\n${JSON.stringify(event)}\n`);
+  const live = await app.inject('/api/overview');
+  expect(live.body).toContain('test.event');
+  expect(live.body).not.toContain('fixture123');
+  rmSync(eventsPath);
+  const raw = new DatabaseSync(dbPath);
+  try { raw.prepare('INSERT INTO incident_events (incident_id, payload) VALUES (?, ?)').run(incident.incidentId, JSON.stringify(event)); }
+  finally { raw.close(); }
+  for (const endpoint of ['/api/overview', detail]) {
+    const response = await app.inject(endpoint);
+    expect(response.body).toContain('test.event');
+    expect(response.body).toContain('[REDACTED]');
+    expect(response.body).not.toContain('fixture123');
+  }
+  writeFileSync(join(reportsDir, 'morning-report.json'), 'invalid json');
+  expect((await app.inject('/api/morning-report')).json<MorningReportView>().report?.runId).toBe(shift.runId);
+});
+
+it('returns structured missing-passport, locked-database and corrupt-data errors', async () => {
+  const { incident, detail } = sample();
+  expect((await approve(missing)).statusCode).toBe(404);
+  const raw = new DatabaseSync(dbPath);
+  try {
+    raw.exec('BEGIN IMMEDIATE');
+    expect((await approve(detail)).statusCode).toBe(503);
+    raw.exec('ROLLBACK');
+    raw.prepare('DELETE FROM evidence_passports WHERE incident_id = ?').run(incident.incidentId);
+    expect((await approve(detail)).statusCode).toBe(409);
+    expect((await app.inject(detail)).json<IncidentDetails>()).toMatchObject({ passportPersisted: false, passport: { outcomeStage: 'PR_READY' } });
+  } finally { raw.close(); }
+  writeFileSync(dbPath, 'not a database');
+  const unavailable = await app.inject('/api/overview');
+  expect(unavailable.statusCode).toBe(503);
+  expect(unavailable.json<unknown>()).toEqual({ error: 'NightOps data temporarily unavailable' });
+});
+
+it('validates and atomically persists shift control', async () => {
+  for (const payload of [{ action: 'restart' }, { action: 'pause', extra: true }, { action: 'pause', reason: 'x'.repeat(301) }]) {
+    expect((await control(payload)).statusCode).toBe(400);
+  }
+  expect(existsSync(defaultControlPath(dbPath))).toBe(false);
+  for (const [action, state] of [['pause', 'PAUSED'], ['resume', 'RUNNING'], ['stop', 'STOPPED']]) {
+    expect((await control({ action, reason: '  ghp_fixture123  ' })).statusCode).toBe(200);
+    expect((await app.inject('/api/control')).json<unknown>()).toMatchObject({ state, reason: '[REDACTED]' });
+    expect(readFileSync(defaultControlPath(dbPath), 'utf8')).toContain(state);
+  }
+});
+
+async function openStream(origin: string) {
+  const address = await app.listen({ host: '127.0.0.1', port: 0 });
+  const response = await globalThis.fetch(`${address}/api/stream`, { headers: { Origin: origin }, signal: AbortSignal.timeout(4000) });
+  const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+  if (!reader) throw new Error('Missing snapshot stream');
+  return { headers: response.headers, reader };
+}
+
+it('streams initial and periodic snapshots with loopback CORS and disconnects cleanly', async () => {
+  const { headers, reader } = await openStream('http://localhost:5173');
+  try {
+    expect(headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
+    expect(headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+    expect(headers.get('cache-control')).toBe('no-cache, no-transform');
+    expect(headers.get('connection')).toBe('keep-alive');
+    expect(headers.get('x-accel-buffering')).toBe('no');
+    expect(headers.get('vary')).toBe('Origin');
+    for (let index = 0; index < 2; index++) expect((await reader.read()).value).toContain('event: snapshot');
+  } finally { await reader.cancel(); }
+});
+
+it('broadcasts both mutations before the next tick and ends connected streams on shutdown', async () => {
+  await app.close();
+  app = build(60_000);
+  const { detail } = sample();
+  const { headers, reader } = await openStream('https://untrusted.example');
+  try {
+    expect(headers.get('access-control-allow-origin')).toBeNull();
+    expect((await reader.read()).value).toContain('"hasData":true');
+    await control({ action: 'pause' });
+    expect((await reader.read()).value).toContain('"state":"PAUSED"');
+    await approve(detail, { status: 'APPROVED', note: 'squ_fixture123' });
+    const review = (await reader.read()).value;
+    expect(review).toContain('human.approval_updated');
+    expect(review).toContain('[REDACTED]');
+    expect(review).not.toContain('squ_fixture123');
+    await app.close();
+    expect((await reader.read()).done).toBe(true);
+  } finally { await reader.cancel(); }
+}, 10_000);

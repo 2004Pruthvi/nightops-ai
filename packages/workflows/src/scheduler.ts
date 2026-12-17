@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { DurableRunController, DurableRunDueTaskScheduler, OmegaRuntime, planOmegaDurableTaskSchedule,
   runDueOmegaDurableTaskSchedules, type AgentSpec, type DurableRunRecord, type OmegaDurableTaskSchedule } from '@future-agi/omega-core';
-import { RunLogWriter, type NightOpsDatabase, type OmegaWorkflowStores } from '@nightops/persistence';
+import { readShiftControl, RunLogWriter, type NightOpsDatabase, type OmegaWorkflowStores } from '@nightops/persistence';
 import { composeMorningReport, writeMorningReportArtifacts } from '@nightops/reporting';
 import { RegressionCheckRecordSchema, ShiftSummarySchema, createRunId, redactJsonRecord, redactSecrets,
   type RecoveryEvent, type RunEventRecord, type ShiftRun, type ShiftSummary, type TestCounts } from '@nightops/shared';
@@ -14,6 +14,7 @@ export interface ShiftSchedulerOptions {
   stores: Pick<OmegaWorkflowStores, 'durableRunStore'>;
   runsDir: string;
   reportsDir?: string;
+  controlPath?: string;
   discover: () => Promise<DiscoveryResult>;
   runPipeline: (runId: string, failures: readonly PipelineFailure[], signal?: AbortSignal) => Promise<unknown>;
   reconcile?: (runId: string, signal?: AbortSignal) => Promise<readonly RecoveryEvent[]>;
@@ -82,6 +83,13 @@ export class NightOpsShiftScheduler {
     const deadline = Date.parse(shift.startedAtUtc) + this.duration * 60_000;
     try {
       for (let cycle = 0; cycle < this.limit && !signal?.aborted && this.now().getTime() < deadline;) {
+        const control = this.controlState();
+        if (control === 'STOPPED') return this.stop(log, shift);
+        if (control === 'PAUSED') {
+          this.event(log, 'shift.paused', { action: 'wait-for-resume', result: 'PAUSED' });
+          await delay(this.controlWait(deadline - this.now().getTime()), undefined, { signal });
+          continue;
+        }
         const schedule: OmegaDurableTaskSchedule = { scheduleId: shift.runId, taskId, cadence: 'interval',
           intervalMs: Math.ceil(this.pollSeconds * 1_000), epochPrefix: `${taskId}-${String(summary.pollCount)}`,
           metadata: { sequence: summary.pollCount }, ...(summary.lastPollAtUtc === null ? {} : { lastRunAt: summary.lastPollAtUtc }) };
@@ -93,7 +101,7 @@ export class NightOpsShiftScheduler {
         if (!plan.due && !force && !pending) {
           const next = plan.dueState.nextRunAt;
           if (!next) throw new Error('Interval schedule has no next tick');
-          await delay(Math.max(1, Math.min(Date.parse(next), deadline) - now.getTime()), undefined, { signal });
+          await delay(this.controlWait(Math.min(Date.parse(next), deadline) - now.getTime()), undefined, { signal });
           continue;
         }
         signal?.throwIfAborted();
@@ -106,13 +114,19 @@ export class NightOpsShiftScheduler {
         if (!epoch) throw new Error('Due shift epoch was not queued');
         await this.executeEpoch(log, epoch);
         cycle++;
-        if ((summary.pollCount + 1) % this.regressionCadence === 0 && !signal?.aborted) await this.regression(log, summary.pollCount + 1);
+        if (this.controlState() === 'RUNNING' && (summary.pollCount + 1) % this.regressionCadence === 0 && !signal?.aborted) {
+          await this.regression(log, summary.pollCount + 1);
+        }
         summary = this.persist(log, shift);
       }
       if (signal?.aborted) return this.finish(log, shift, 'INTERRUPTED');
+      if (this.controlState() === 'STOPPED') return this.stop(log, shift);
+      if (this.controlState() === 'PAUSED') return this.finish(log, shift, 'INTERRUPTED');
       // Resume/closeout must also reconcile when the original wall-clock deadline already passed.
       if (this.hasWork(shift.runId)) await this.work(log, false);
       signal?.throwIfAborted();
+      if (this.controlState() === 'STOPPED') return this.stop(log, shift);
+      if (this.controlState() === 'PAUSED') return this.finish(log, shift, 'INTERRUPTED');
       if (!log.readEvents().some((event) => event.kind === 'regression.checked' && event.details?.pollCount === summary.pollCount)) {
         await this.regression(log, summary.pollCount);
       }
@@ -123,6 +137,20 @@ export class NightOpsShiftScheduler {
       if (signal?.aborted) return interrupted;
       throw error;
     }
+  }
+
+  private controlState() {
+    const { controlPath } = this.options;
+    return controlPath ? readShiftControl(controlPath).state : 'RUNNING';
+  }
+
+  private controlWait(wait: number): number {
+    return Math.max(1, this.options.controlPath ? Math.min(1000, wait) : wait);
+  }
+
+  private stop(log: RunLogWriter, shift: ShiftRun): ShiftSummary {
+    this.event(log, 'shift.stopped', { action: 'flush-checkpoints', result: 'STOPPED' });
+    return this.finish(log, shift, 'INTERRUPTED');
   }
 
   private async pending(runId: string, sequence: number): Promise<DurableRunRecord | undefined> {
@@ -170,15 +198,17 @@ export class NightOpsShiftScheduler {
 
   private async work(log: RunLogWriter, discover: boolean): Promise<{ active: boolean; errors: boolean }> {
     const { signal, reconcile, runPipeline } = this.options;
+    if (this.controlState() !== 'RUNNING') return { active: false, errors: false };
     const existing = this.hasWork(log.runId);
     const recovered = existing ? await reconcile?.(log.runId, signal) : undefined;
     signal?.throwIfAborted();
+    if (this.controlState() !== 'RUNNING') return { active: false, errors: false };
     const { failures, pollErrors } = discover ? await this.options.discover() : { failures: [], pollErrors: [] };
     signal?.throwIfAborted();
     for (const { repository, source, error } of pollErrors) this.event(log, 'poll.source_error', { stage: 'DISCOVERY', action: source,
       result: 'ERROR', error, details: { repository } });
     const active = existing || Boolean(recovered?.length) || failures.length > 0;
-    if (active) {
+    if (active && this.controlState() === 'RUNNING') {
       await runPipeline(log.runId, failures, signal);
       this.snapshot(log);
       this.report(log);

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { SqliteDurableRunStore, SqliteOmegaDurableTaskJournalStore, SqliteWorkflowRunStore } from '@future-agi/omega-core';
 
+export * from './control-store.js';
 export * from './database.js';
 export * from './memory-store.js';
 export * from './run-log.js';

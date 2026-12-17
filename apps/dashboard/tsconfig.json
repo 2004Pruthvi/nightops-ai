@@ -4,5 +4,6 @@
     "rootDir": "src", "outDir": "dist", "tsBuildInfoFile": "dist/build.tsbuildinfo",
     "jsx": "react-jsx", "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["vite/client"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "references": [{ "path": "../api" }, { "path": "../../packages/shared" }]
 }

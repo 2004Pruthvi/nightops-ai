@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
 import { z } from 'zod';
 import {
@@ -68,12 +69,16 @@ function incidentFromRow(row: Row): IncidentRecord {
 export class NightOpsDatabase {
   private readonly db: DatabaseSync;
 
-  constructor(dbPath: string, { readOnly = false }: { readOnly?: boolean } = {}) {
-    if (!readOnly && dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
-    this.db = new DatabaseSync(dbPath, { readOnly });
+  constructor(dbPath: string, { readOnly = false, existingOnly = false, busyTimeoutMs = 5000 }:
+    { readOnly?: boolean; existingOnly?: boolean; busyTimeoutMs?: number } = {}) {
+    z.int().min(0).max(2_147_483_647).parse(busyTimeoutMs);
+    if (!readOnly && !existingOnly && dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
+    const location = existingOnly && !readOnly ? pathToFileURL(resolve(dbPath)) : dbPath;
+    if (location instanceof URL) location.searchParams.set('mode', 'rw');
+    this.db = new DatabaseSync(location, { readOnly });
     try {
-      this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
-      if (!readOnly) {
+      this.db.exec(`PRAGMA busy_timeout = ${String(busyTimeoutMs)}; PRAGMA foreign_keys = ON;`);
+      if (!readOnly && !existingOnly) {
         this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
         this.transaction(() => {
           this.db.exec(schema);
@@ -281,6 +286,11 @@ export class NightOpsDatabase {
   getSideEffect(idempotencyKey: string): SideEffectRecord | undefined {
     const row = this.db.prepare('SELECT payload FROM side_effect_journal WHERE idempotency_key = ?').get(idempotencyKey);
     return row && decode(SideEffectRecordSchema, row.payload);
+  }
+
+  listSideEffects(): SideEffectRecord[] {
+    return this.db.prepare('SELECT payload FROM side_effect_journal ORDER BY rowid').all()
+      .map((row) => decode(SideEffectRecordSchema, row.payload));
   }
 
   listPendingSideEffects(incidentId?: string): SideEffectRecord[] {

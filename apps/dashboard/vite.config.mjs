@@ -6,6 +6,7 @@ const reactRuntime = /[/\\]node_modules[/\\](?:react|react-dom|scheduler)[/\\]/;
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  server: { proxy: { '/api': 'http://127.0.0.1:4310' } },
   build: {
     outDir: 'dist/site',
     emptyOutDir: true,

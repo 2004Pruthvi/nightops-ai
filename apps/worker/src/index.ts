@@ -1,25 +1,24 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { scriptedModel } from '@future-agi/omega-core/testing';
-import { createNightOpsModelProvider, normalizeIncidentEvidence } from '@nightops/agents';
+import { createNightOpsModelProvider } from '@nightops/agents';
 import { GitHubClient, SonarQubeClient, SandboxVerificationRunner, TirionRepairRunner, readCheckoutIdentity } from '@nightops/integrations';
-import { NightOpsDatabase, NightOpsLessonMemory, RunLogWriter, openOmegaWorkflowStores } from '@nightops/persistence';
-import { composeMorningReport, writeMorningReportArtifacts } from '@nightops/reporting';
-import { ShiftSummarySchema, TriageInputSchema, createRunId, loadNightOpsConfig, redactSecrets, type NightOpsConfig, type ShiftRun, type TriageInput } from '@nightops/shared';
+import { NightOpsDatabase, NightOpsLessonMemory, defaultControlPath, openOmegaWorkflowStores } from '@nightops/persistence';
+import { ShiftSummarySchema, TriageInputSchema, loadNightOpsConfig, redactSecrets, type NightOpsConfig, type TriageInput } from '@nightops/shared';
 import { NightOpsPipelineCoordinator, NightOpsRecoveryCoordinator, NightOpsShiftScheduler, NightOpsTriageCoordinator,
   discoverRepositoryFailures, type DiscoveryResult } from '@nightops/workflows';
+import { seedDemo } from './demo.js';
 
 const help = `NightOps AI — unattended shift monitoring
   shift:start  [--once] [--duration-minutes N] [--poll-seconds N] [--no-recover] [--offline] [--input PATH]
   shift:resume [--continue] [--duration-minutes N] [--poll-seconds N] [--offline]
   shift:status Inspect shifts, incident stages, checkpoints and recovery status
   demo         Run the offline DEMO scenario
-Common: [--workspace PATH] [--db PATH] [--runs-dir PATH] [--reports-dir PATH] [--json] [--help]`;
+Common: [--workspace PATH] [--db PATH] [--runs-dir PATH] [--reports-dir PATH] [--control PATH] [--json] [--help]`;
 
 const commands = { 'shift:start': ['--once', '--no-recover', '--offline', '--duration-minutes', '--poll-seconds', '--input'],
   'shift:resume': ['--continue', '--offline', '--duration-minutes', '--poll-seconds'], 'shift:status': [], demo: [] } as const;
 const switches = ['--json', '--once', '--no-recover', '--offline', '--continue'];
-const common = ['--db', '--workspace', '--runs-dir', '--reports-dir', '--json'];
+const common = ['--db', '--workspace', '--runs-dir', '--reports-dir', '--control', '--json'];
 const gatedFetch: typeof fetch = () => Promise.reject(new Error('Live GitHub and SonarQube are disabled in offline mode'));
 const emptyDiscovery = (): DiscoveryResult => ({ failures: [], pollErrors: [] });
 
@@ -64,7 +63,7 @@ export async function routeWorkerCli(args: readonly string[], signal?: AbortSign
       const prior = command === 'shift:resume' ? database.getLatestIncompleteShiftRun() : undefined;
       if (command === 'shift:resume' && !prior) return output({ resumed: 0 });
       const workspaceRoot = realpathSync(workspace);
-      if (command === 'demo') return output(await demo(database, dbPath, runsDir, workspaceRoot), 'DEMO — offline scenario\n');
+      if (command === 'demo') return output(seedDemo(database, runsDir, reportsDir, workspaceRoot), 'DEMO — offline scenario\n');
       const inputPath = options.get('--input');
       const input = inputPath === undefined ? undefined : TriageInputSchema.parse(JSON.parse(readFileSync(resolve(inputPath), 'utf8')));
       if (input && !config.NIGHTOPS_ALLOWED_REPOS.includes(input.repository.toLowerCase())) throw new Error('Repository is not allowlisted');
@@ -123,6 +122,7 @@ async function monitor({ database, dbPath, runsDir, reportsDir, workspaceRoot, o
           ...(signal ? { signal } : {}), admit: ({ input: entry }) => entry.repository === repo && entry.commitSha === head });
       };
       return await new NightOpsShiftScheduler({ database, stores, runsDir, reportsDir, discover, closeoutOnly,
+        controlPath: resolve(options.get('--control') ?? defaultControlPath(dbPath)),
         once: options.has('--once') || input !== undefined, recover: !options.has('--no-recover') && input === undefined,
         durationMinutes: Number(options.get('--duration-minutes') ?? config.NIGHTOPS_SHIFT_DURATION_MINUTES),
         pollIntervalSeconds: Number(options.get('--poll-seconds') ?? config.NIGHTOPS_POLL_INTERVAL_SECONDS),
@@ -136,37 +136,5 @@ async function monitor({ database, dbPath, runsDir, reportsDir, workspaceRoot, o
         } } : {}),
       }).run();
     } finally { memory.close(); }
-  } finally { stores.close(); }
-}
-
-async function demo(database: NightOpsDatabase, dbPath: string, runsDir: string, root: string): Promise<ShiftRun> {
-  const startedAtUtc = new Date().toISOString();
-  const runId = createRunId('DEMO');
-  const log = new RunLogWriter(runsDir, runId, 'DEMO');
-  const shift = database.createShiftRun({ runId, mode: 'DEMO', status: 'RUNNING', startedAtUtc, endedAtUtc: null });
-  log.writeEvent({ runId, kind: 'shift.started', timestamp: startedAtUtc, details: { mode: 'DEMO' } });
-  const input: TriageInput = { repository: 'demo/local', commitSha: 'd'.repeat(40), workflowRunId: null, jobId: null, failureCategory: 'CI_TEST_FAILURE',
-    severity: 'LOW', sonarIssueKeys: [], detectedAtUtc: startedAtUtc, target: `demo-${startedAtUtc}`, evidence: ['Synthetic deployment test failed without a source trace.'] };
-  const sentinel = normalizeIncidentEvidence(input);
-  const stores = await openOmegaWorkflowStores(dbPath);
-  try {
-    const incident = await new NightOpsTriageCoordinator({ database, stores, runsDir,
-      sentinelModel: scriptedModel({ id: 'demo-sentinel', turns: [JSON.stringify(sentinel)] }),
-      investigatorModel: scriptedModel({ id: 'demo-investigator', turns: [JSON.stringify({ incidentId: sentinel.incidentId,
-        probableRootCause: 'Unconfirmed', confidence: 0.2, evidenceCitations: [], similarMemoryIds: [], repairEligibility: 'ESCALATE',
-        escalationReason: 'Synthetic failure has no corroborating source evidence', remediationPlan: { targetFiles: [], constraints: [], expectedChecks: [], doNotTouch: [] } })] }),
-    }).run(runId, input, root);
-    const endedAtUtc = new Date().toISOString();
-    writeMorningReportArtifacts({ report: composeMorningReport(database, runId, new Date(), endedAtUtc), reportsDir: log.directory, runDirectory: log.directory });
-    log.writeIncidentSnapshot(incident.incidentId, { incident, passport: null });
-    const final = database.updateShiftRun(runId, { status: 'COMPLETED', endedAtUtc });
-    log.writeSummary(ShiftSummarySchema.parse({ ...final, targetDurationMinutes: 1, pollIntervalSeconds: 1, lastPollAtUtc: null,
-      pollCount: 0, idlePollCount: 0, activePollCount: 0, regressionChecks: [], incidents: [{ incidentId: incident.incidentId, currentStage: incident.currentStage }],
-      counts: { incidentsTotal: 1, repairsVerified: 0, recoveryEvents: 0, agentActions: database.listAgentRuns(incident.incidentId).length } }));
-    log.writeEvent({ runId, kind: 'shift.completed', timestamp: endedAtUtc, details: { mode: 'DEMO' } });
-    return final;
-  } catch (error) {
-    database.updateShiftRun(shift.runId, { status: 'INTERRUPTED', endedAtUtc: new Date().toISOString() });
-    throw error;
   } finally { stores.close(); }
 }

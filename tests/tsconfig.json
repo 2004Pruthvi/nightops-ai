@@ -1,10 +1,10 @@
 {
   "extends": "../tsconfig.base.json",
-  "compilerOptions": { "rootDir": ".", "outDir": "../dist/tests" },
-  "include": ["**/*.ts"],
+  "compilerOptions": { "rootDir": ".", "outDir": "../dist/tests", "jsx": "react-jsx" },
+  "include": ["**/*.ts", "**/*.tsx"],
   "references": [
     { "path": "../packages/shared" }, { "path": "../packages/persistence" },
     { "path": "../packages/agents" }, { "path": "../packages/workflows" }, { "path": "../packages/integrations" },
-    { "path": "../packages/reporting" }, { "path": "../apps/api" }, { "path": "../apps/worker" }
+    { "path": "../packages/reporting" }, { "path": "../apps/api" }, { "path": "../apps/worker" }, { "path": "../apps/dashboard" }
   ]
 }

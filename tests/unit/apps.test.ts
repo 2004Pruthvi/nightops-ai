@@ -28,7 +28,7 @@ it('routes help, fresh status, idle shift, resume, demo and invalid arguments', 
     const demo = ShiftRunSchema.parse(JSON.parse((await run('demo')).message));
     expect(demo.mode).toBe('DEMO');
     expect(demo.runId).toMatch(/^demo-/);
-    expect(JSON.parse((await run('shift:status')).message)).toMatchObject({ shifts: 2, incidents: 1 });
+    expect(JSON.parse((await run('shift:status')).message)).toMatchObject({ shifts: 2, incidents: 2, recoveryEvents: 1 });
     expect((await routeWorkerCli(['shift:start', '--db'])).exitCode).toBe(2);
     expect((await routeWorkerCli(['unknown'])).exitCode).toBe(2);
   } finally { rmSync(root, { recursive: true, force: true }); }

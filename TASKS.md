@@ -18,8 +18,8 @@
 | Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[x]` Completed |
 | Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[x]` Completed |
 | Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[~]` In Progress (Code Ready — Ready to Launch >=6h Run) |
-| Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[ ]` Next |
-| Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Antigravity Review | `[ ]` Pending |
+| Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[x]` Complete (`dist/site/`, 158 unit/int + 2 Playwright E2E) |
+| Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Antigravity Review | `[ ]` Next |
 | Phase 10 | README, Submission Checklist, Honest Feedback & 3-Min Demo Script | Antigravity + **Tirion** | `[ ]` Pending |
 
 ---
@@ -81,11 +81,11 @@
 - [ ] Launch genuine >= 6-hour (7h target) unattended run early against target repository and preserve complete evidence in `runs/`.
 
 ### Phase 8 — SRE Command Center Dashboard & Demo Mode (Tirion)
-- [ ] Implement Fastify API + SSE live event stream backed strictly by SQLite + `runs/` records (plus pause/stop control & human approval status actions).
-- [ ] Build React + Vite + Tailwind + Lucide + Recharts dashboard with exact industrial dark SRE palette (`#080C10`, `#10161D`, `#40E59A`, `#38BDF8`, `#F5B942`, `#F87171`, Inter + JetBrains Mono).
-- [ ] Build all 5 views: Operations Overview, Agent Control Room, Incident Explorer (with interactive Evidence Passport timeline), Recovery Timeline, and Morning Report ("Good morning, Pruthvi. Here is what happened while you were asleep.").
-- [ ] Implement `npm run demo` clearly labeled `DEMO` mode (never written to overnight `runs/` evidence without `DEMO` label).
-- [ ] Verify Playwright end-to-end tests across all 5 dashboard views.
+- [x] Implement Fastify API + SSE live event stream backed strictly by SQLite + `runs/` records (plus pause/stop control & human approval status actions).
+- [x] Build React + Vite + Tailwind + Lucide + Recharts dashboard with exact industrial dark SRE palette (`#080C10`, `#10161D`, `#40E59A`, `#38BDF8`, `#F5B942`, `#F87171`, Inter + JetBrains Mono).
+- [x] Build all 5 views: Operations Overview, Agent Control Room, Incident Explorer (with interactive Evidence Passport timeline), Recovery Timeline, and Morning Report ("Good morning, Pruthvi. Here is what happened while you were asleep.").
+- [x] Implement `npm run demo` clearly labeled `DEMO` mode (never written to overnight `runs/` evidence without `DEMO` label).
+- [x] Verify Playwright end-to-end tests across all 5 dashboard views.
 
 ### Phase 9 — Comprehensive Testing, Coverage & SonarQube Remediation
 - [ ] Run full Vitest unit, integration, recovery, and Playwright E2E suites; verify >=85% core coverage without artificial exclusions.

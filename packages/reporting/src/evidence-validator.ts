@@ -77,7 +77,8 @@ export function validateRunEvidence(runDirectory: string, options: RunEvidenceOp
     const { runId, mode, status, startedAtUtc, endedAtUtc, lastPollAtUtc } = parsed.data;
     if ((mode === 'DEMO' || runId.startsWith('demo-')) && !options.allowDemo) throw new Error('DEMO run is not overnight evidence');
     if (status === 'COMPLETED' || options.requireReport) require('morning-report.md');
-    const events = parseLines(require('events.jsonl'), 'events.jsonl', RunEventRecordSchema);
+    const allEvents = parseLines(require('events.jsonl'), 'events.jsonl', RunEventRecordSchema);
+    const events = allEvents.filter(({ kind }) => kind !== 'human.approval_updated');
     const recovery = parseLines(files.get('recovery.jsonl') ?? '', 'recovery.jsonl', RecoveryEventSchema);
     const start = Date.parse(startedAtUtc);
     const future = now.getTime() + 300_000;
@@ -95,6 +96,12 @@ export function validateRunEvidence(runDirectory: string, options: RunEvidenceOp
     for (const entry of events) {
       if (entry.runId !== runId || entry.details?.mode === 'DEMO' && mode !== 'DEMO') throw new Error('Run or mode mismatch in events.jsonl');
       last = checkTime(entry.timestamp, 'events.jsonl', last);
+    }
+    for (const review of allEvents.filter(({ kind }) => kind === 'human.approval_updated')) {
+      if (review.runId !== runId || review.details?.mode !== mode || review.incidentId === undefined) {
+        throw new Error('Run or mode mismatch in local review events');
+      }
+      checkTime(review.timestamp, 'events.jsonl local review');
     }
     const first = events[0];
     if (first?.kind !== 'shift.started' || Date.parse(first.timestamp) !== start) throw new Error('Missing matching shift.started event');

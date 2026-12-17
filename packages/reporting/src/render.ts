@@ -1,6 +1,6 @@
 import { redactSecrets, type MorningReport } from '@nightops/shared';
 
-const demoWarning = 'DEMO — simulated run, not overnight production evidence.';
+const demoWarning = 'DEMO — DEMO MODE: simulated run, not overnight production evidence.';
 const unknown = 'Not recorded';
 function escapeHtml(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')

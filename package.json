@@ -2,14 +2,21 @@
   "name": "nightops-ai",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18.0" },
-  "workspaces": ["apps/*", "packages/*", "sandbox/*"],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "sandbox/*"
+  ],
   "scripts": {
     "build": "tsc -b",
     "postbuild": "npm run bundle --workspace @nightops/dashboard",
     "typecheck": "tsc -b --emitDeclarationOnly",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "test:coverage": "vitest run --coverage",
     "test:recovery": "vitest run tests/recovery --maxWorkers=1",
     "validate:run": "node --import tsx scripts/validate-run-evidence.ts",
@@ -27,9 +34,11 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.66.0",
     "@types/node": "^22.18.0",
     "@vitest/coverage-v8": "^4.0.16",
     "eslint": "^9.39.1",
+    "jsdom": "^27.4.0",
     "tsx": "^4.21.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.50.1",

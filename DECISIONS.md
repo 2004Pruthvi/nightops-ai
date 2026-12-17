@@ -86,3 +86,10 @@ Every technical decision below is verified against the actual tools, OS environm
   - `npm run shift:start` executes a real wall-clock scheduler (default 7 hours = 420 minutes, configurable via `NIGHTOPS_SHIFT_DURATION_MINUTES` with a validation check enforcing >=360 minutes for `production-shift` mode) writing real UTC timestamps, heartbeats, active polls, and honest `IDLE_POLL` records into `runs/<run-id>/`.
   - `npm run demo` runs a separate `DEMO` mode tagged `"mode": "DEMO"` in `runs/demo-<id>/` and on every dashboard banner/report header so demo output can never be mistaken for or presented as overnight run evidence.
 - **Consequences:** Complete auditability via `scripts/validate-run-evidence.ts`.
+
+---
+
+## ADR-009: Read-Only Dashboard API, 10-Second SSE Sync & Local Review Metadata (Phase 8)
+- **Decision:** Serve the NightOps SRE Command Center static build (`apps/dashboard/dist/site`) and REST/SSE API from Fastify (`apps/api`) on `127.0.0.1:4310`, opening `nightops.sqlite` only when present and emitting redacted SSE snapshots on a configurable **10-second interval** (`NIGHTOPS_SSE_INTERVAL_MS`, default `10000`) plus instant broadcasts on local control (`RUNNING`/`PAUSED`/`STOPPED`) or human review updates (`PENDING_REVIEW`, `APPROVED`, `CHANGES_REQUESTED`, `ESCALATED`).
+- **Why:** Honors honest empty/offline states without touching SQLite when uninitialized, keeps control & local human sign-off atomic without introducing PR auto-merge capability, preserves `night-shift.log` isolation for `DEMO` runs, and validates closed-run `events.jsonl` integrity even when local human review notes are appended afterward.
+- **Verification:** Verified with `vitest` (`22` files / `158` tests, `88.9%` statements / `93.08%` lines across `apps/`, `packages/`, `sandbox/`), Vite production bundle (`dist/site/`), and headless Chromium Playwright E2E tests (`2/2` passing).

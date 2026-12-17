@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.base.json",
-  "files": [],
+  "files": ["playwright.config.ts"],
+  "compilerOptions": { "outDir": "dist/tooling" },
   "references": [
     { "path": "./packages/shared" },
     { "path": "./packages/persistence" },

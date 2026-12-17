@@ -48,6 +48,7 @@ export const RecoveryEventSchema = z.strictObject({
   duplicatesPrevented: texts,
   reconciledEffects: texts.optional(),
   recoveryDurationMs: z.int().nonnegative(),
+  mode: ShiftModeSchema.optional(),
 });
 
 export const RunEventRecordSchema = z.strictObject({
