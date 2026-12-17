@@ -12,8 +12,8 @@
 |---|---|---|---|
 | Phase 0 | Rules, Environment & Official Docs Verification | Antigravity | `[x]` Completed |
 | Phase 1 | Architecture, Backlog, Specs & First Tirion Prompt | Antigravity | `[x]` Completed |
-| Phase 2 | Project Scaffold, GitHub Repo & SonarQube Cloud + Sample App | **Tirion** (+ user auth) | `[~]` Verifying CI & Sonar |
-| Phase 3 | Minimal 2-Agent Omega Workflow + Durable Recovery Proof | **Tirion** | `[ ]` Pending |
+| Phase 2 | Project Scaffold, GitHub Repo & SonarQube Cloud + Sample App | **Tirion** (+ user auth) | `[x]` Completed |
+| Phase 3 | Minimal 2-Agent Omega Workflow + Durable Recovery Proof | **Tirion** | `[ ]` Next |
 | Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[ ]` Pending |
 | Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[ ]` Pending |
 | Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[ ]` Pending |
@@ -50,7 +50,7 @@
 - [x] Configure strict TypeScript (`tsconfig.base.json`), ESLint/typecheck scripts, Vitest, `.env.example`, `.gitignore`, `LICENSE` (MIT/Apache-2.0), and `sonar-project.properties`.
 - [x] Build `sandbox/deployment-service` with unit tests and controlled reproducible failure Scenarios 1–4.
 - [x] Configure GitHub Actions CI workflow (`.github/workflows/ci.yml` with unit tests, coverage LCOV export, and `SonarSource/sonarqube-scan-action`).
-- [ ] Verify initial commit passes `npm run typecheck`, `npm test`, and SonarQube Quality Gate on `main`.
+- [x] Verify initial commit passes `npm run typecheck`, `npm test`, and SonarQube Quality Gate on `main`. (`e352e66` found 2 `CRITICAL` `typescript:S2871` bugs -> Tirion fixed in `96dc4a2` -> CI [`49978014049`](https://github.com/2004Pruthvi/nightops-ai/actions/runs/49978014049) & SonarQube Cloud Quality Gate `OK`, `0` open issues, `86.6%` coverage)
 
 ### Phase 3 — Minimal 2-Agent Omega Workflow + Durable Recovery (Tirion)
 - [ ] Implement SQLite application schema (`nightops.sqlite`: incidents, checkpoints, side_effect_journal, recovery_events, evidence_passports, agent_runs, shift_runs).

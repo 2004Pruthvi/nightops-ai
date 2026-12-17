@@ -61,3 +61,14 @@ This document maps every criterion of the **WeMakeDevs NIGHT SHIFT Hackathon** r
 |---|---|---|
 | Under 3 minutes (2:55 script + 5s margin) | Timed storyboard covering problem -> Tirion/SonarQube build -> Omega detection -> Tirion repair + verification -> real crash & recovery -> 6h log + PR -> Morning Report -> tagline | `docs/DEMO.md` |
 | Live crash recovery proof | Real terminal termination (`SIGKILL` / `taskkill`) mid-incident, restart, checkpoint resume & dashboard Recovery Timeline | `runs/`, Dashboard Recovery Timeline |
+
+---
+
+## Verified Evidence Log (Updated per Phase)
+
+### Phase 2 Verification (Dec 17, 2026)
+- **Public Repository & Build Commits:** `2004Pruthvi/nightops-ai` (`e352e66` scaffolded by Tirion session `sess_fefb300012db24a9`; `96dc4a2` SonarQube remediation by Tirion).
+- **CI Run (Linux `ubuntu-latest`):** GitHub Actions [`49978014049`](https://github.com/2004Pruthvi/nightops-ai/actions/runs/49978014049) — passed `npm ci`, `npm run typecheck`, `npm run lint`, `npm run test:coverage` (8/8 test files, 56/56 tests), `npm run build`, and `SonarSource/sonarqube-scan-action@v7`.
+- **SonarQube Discovery & Remediation (`2004pruthvi_nightops-ai`):**
+  - Baseline scan (`e352e66`, analysis `32c6271d-9ae5-4d2a-9f2d-376967a7dd2b`): `coverage = 86.5%`, `bugs = 2` (`CRITICAL` `typescript:S2871` keys `AaKCSqRfBpjnEgR00okO` and `AaKCSqRfBpjnEgR00okP` in `sandbox/deployment-service/src/release-summary.ts` lines 38 and 40).
+  - After Tirion fix (`96dc4a2`): SonarQube Cloud `projectStatus.status = OK`, `alert_status = OK`, `bugs = 0`, `vulnerabilities = 0`, `code_smells = 0`, `duplicated_lines_density = 0.0%`, `coverage = 86.6%`, `new_coverage = 100.0%`.
