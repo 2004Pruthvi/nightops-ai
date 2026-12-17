@@ -154,12 +154,20 @@ function taskReport(task: CeTask): SonarReport {
 async function poll(options: PollOptions, check: (remaining: number) => Promise<SonarReport>): Promise<SonarReport> {
   const end = performance.now() + deadlineMs(options.timeoutMs ?? 300_000);
   const interval = deadlineMs(options.intervalMs ?? 5_000);
+  const minFollowUpMs = 25;
   let last: SonarReport = { status: 'PENDING', notes: 'No PR analysis yet' };
-  while (performance.now() < end) {
-    last = await check(Math.max(1, Math.ceil(end - performance.now())));
-    if (last.status !== 'PENDING') return last;
-    const remaining = Math.floor(end - performance.now());
-    if (remaining > 0) await delay(Math.min(interval, remaining));
+  let sawPending = false;
+  for (;;) {
+    const remaining = end - performance.now();
+    if (sawPending && remaining < minFollowUpMs) break;
+    const next = await check(Math.max(1, Math.ceil(remaining)));
+    // Running out of poll budget is not a server failure if analysis was already pending.
+    if (sawPending && next.status === 'UNAVAILABLE' && next.notes === 'Request timed out' && performance.now() >= end) break;
+    if (next.status !== 'PENDING') return next;
+    last = next;
+    sawPending = true;
+    if (end - performance.now() - interval < minFollowUpMs) break;
+    await delay(interval);
   }
   return { ...last, notes: `${last.notes}; polling deadline reached` };
 }
