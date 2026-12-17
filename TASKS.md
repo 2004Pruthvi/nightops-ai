@@ -13,8 +13,8 @@
 | Phase 0 | Rules, Environment & Official Docs Verification | Antigravity | `[x]` Completed |
 | Phase 1 | Architecture, Backlog, Specs & First Tirion Prompt | Antigravity | `[x]` Completed |
 | Phase 2 | Project Scaffold, GitHub Repo & SonarQube Cloud + Sample App | **Tirion** (+ user auth) | `[x]` Completed |
-| Phase 3 | Minimal 2-Agent Omega Workflow + Durable Recovery Proof | **Tirion** | `[ ]` Next |
-| Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[ ]` Pending |
+| Phase 3 | Minimal 2-Agent Omega Workflow + Durable Recovery Proof | **Tirion** | `[x]` Completed |
+| Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[ ]` Next |
 | Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[ ]` Pending |
 | Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[ ]` Pending |
 | Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[ ]` Pending |
@@ -53,10 +53,10 @@
 - [x] Verify initial commit passes `npm run typecheck`, `npm test`, and SonarQube Quality Gate on `main`. (`e352e66` found 2 `CRITICAL` `typescript:S2871` bugs -> Tirion fixed in `96dc4a2` -> CI [`49978014049`](https://github.com/2004Pruthvi/nightops-ai/actions/runs/49978014049) & SonarQube Cloud Quality Gate `OK`, `0` open issues, `86.6%` coverage)
 
 ### Phase 3 — Minimal 2-Agent Omega Workflow + Durable Recovery (Tirion)
-- [ ] Implement SQLite application schema (`nightops.sqlite`: incidents, checkpoints, side_effect_journal, recovery_events, evidence_passports, agent_runs, shift_runs).
-- [ ] Implement Sentinel + Investigator minimal 2-agent Omega workflow using `defineWorkflow`, `AgentWorkflowRunner`, `SqliteWorkflowRunStore`, and write-through `onEvent` (`workflow.checkpointed`).
-- [ ] Implement `npm run shift:start`, `npm run shift:status`, `npm run shift:resume` CLI entrypoints.
-- [ ] Verify process kill & resume across the 2-agent boundary without repeating completed steps.
+- [x] Implement SQLite application schema (`nightops.sqlite`: incidents, checkpoints, side_effect_journal, recovery_events, evidence_passports, agent_runs, shift_runs). (`packages/persistence/src/schema.ts`, `database.ts`, `run-log.ts`)
+- [x] Implement Sentinel + Investigator minimal 2-agent Omega workflow using `defineWorkflow`, `AgentWorkflowRunner`, `SqliteWorkflowRunStore`, and write-through `onEvent` (`workflow.checkpointed`). (`packages/agents/src/*`, `packages/workflows/src/index.ts`)
+- [x] Implement `npm run shift:start`, `npm run shift:status`, `npm run shift:resume` CLI entrypoints. (`apps/worker/src/index.ts`, `cli.ts`)
+- [x] Verify process kill & resume across the 2-agent boundary without repeating completed steps. (`tests/recovery/two-agent-crash.test.ts` — real `taskkill /F /T /PID` / `SIGKILL` recovery passing)
 
 ### Phase 4 — Closed-Loop Integration: GitHub Actions + Tirion + SonarQube (Tirion)
 - [ ] Implement GitHub Actions client (workflow runs, failed jobs, job log download/sanitization, branch/draft PR/ready PR APIs, never auto-merge).

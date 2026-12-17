@@ -3,5 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } }
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.4.2",
+    "@nightops/agents": "0.0.0",
+    "@nightops/persistence": "0.0.0",
+    "@nightops/shared": "0.0.0",
+    "@nightops/workflows": "0.0.0"
+  }
 }

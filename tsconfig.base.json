@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2023",
+    "paths": { "@nightops/*": ["./packages/*/src/index.ts"] },
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,

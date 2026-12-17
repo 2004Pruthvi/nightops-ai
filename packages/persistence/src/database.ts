@@ -1,0 +1,231 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
+import { z } from 'zod';
+import {
+  IncidentCheckpointSchema, IncidentIdSchema, IncidentStateSchema, InvestigationPlanSchema, RecoveryEventSchema,
+  RunIdSchema, SentinelIncidentSchema, ShiftRunSchema, SideEffectRecordSchema, TriageInputSchema, UtcTimestampSchema,
+  canTransition, redactLogValue, type IncidentState, type InvestigationPlan, type RecoveryEvent,
+  type ShiftRun, type SideEffectRecord,
+} from '@nightops/shared';
+import { schema } from './schema.js';
+
+const text = z.string();
+const IncidentRecordSchema = SentinelIncidentSchema.extend({
+  runId: RunIdSchema,
+  workflowRunId: text.min(1),
+  currentStage: IncidentStateSchema,
+  input: TriageInputSchema,
+  workspaceRoot: text.min(1),
+  plan: InvestigationPlanSchema.nullable(),
+});
+const StoredCheckpointSchema = IncidentCheckpointSchema.extend({
+  checkpointId: text.min(1), incidentId: IncidentIdSchema, createdAtUtc: UtcTimestampSchema,
+});
+const AgentRunSchema = z.strictObject({
+  runtimeRunId: text.min(1), incidentId: IncidentIdSchema, checkpointId: text.min(1),
+  agent: z.enum(['sentinel', 'investigator']), status: z.enum(['succeeded', 'failed', 'waiting', 'skipped']),
+  startedAtUtc: UtcTimestampSchema, endedAtUtc: UtcTimestampSchema,
+});
+
+export type IncidentRecord = z.infer<typeof IncidentRecordSchema>;
+export type StoredCheckpoint = z.infer<typeof StoredCheckpointSchema>;
+export type AgentRun = z.infer<typeof AgentRunSchema>;
+type Row = Record<string, SQLOutputValue>;
+
+function json(value: unknown): string {
+  // The round trip drops omitted fields and rejects non-JSON payloads at the storage boundary.
+  return JSON.stringify(redactLogValue(z.json().parse(JSON.parse(JSON.stringify(value)))));
+}
+
+function decode<T>(expected: z.ZodType<T>, value: SQLOutputValue | undefined): T {
+  return expected.parse(JSON.parse(text.parse(value)));
+}
+
+function incidentFromRow(row: Row): IncidentRecord {
+  return IncidentRecordSchema.parse({
+    ...decode(SentinelIncidentSchema, row.payload),
+    runId: row.run_id, workflowRunId: row.workflow_run_id, currentStage: row.current_stage,
+    input: decode(TriageInputSchema, row.input), workspaceRoot: row.workspace_root,
+    plan: row.plan === null ? null : decode(InvestigationPlanSchema, row.plan),
+  });
+}
+
+export class NightOpsDatabase {
+  private readonly db: DatabaseSync;
+
+  constructor(dbPath: string, { readOnly = false }: { readOnly?: boolean } = {}) {
+    if (!readOnly && dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
+    this.db = new DatabaseSync(dbPath, { readOnly });
+    try {
+      this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+      if (!readOnly) {
+        this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
+        this.db.exec(schema);
+      }
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  close(): void { this.db.close(); }
+
+  createShiftRun(run: ShiftRun): ShiftRun {
+    this.db.prepare('INSERT INTO shift_runs (run_id, payload) VALUES (?, ?)').run(run.runId, json(ShiftRunSchema.parse(run)));
+    return run;
+  }
+
+  updateShiftRun(runId: string, patch: Pick<ShiftRun, 'status' | 'endedAtUtc'>): ShiftRun {
+    const existing = this.getShiftRun(runId);
+    if (!existing) throw new Error('Shift run not found');
+    const run = ShiftRunSchema.parse({ ...existing, ...patch });
+    this.db.prepare('UPDATE shift_runs SET payload = ? WHERE run_id = ?').run(json(run), runId);
+    return run;
+  }
+
+  getShiftRun(runId: string): ShiftRun | undefined {
+    const row = this.db.prepare('SELECT payload FROM shift_runs WHERE run_id = ?').get(runId);
+    return row && decode(ShiftRunSchema, row.payload);
+  }
+
+  getLatestShiftRun(): ShiftRun | undefined {
+    const row = this.db.prepare('SELECT payload FROM shift_runs ORDER BY rowid DESC LIMIT 1').get();
+    return row && decode(ShiftRunSchema, row.payload);
+  }
+
+  listShiftRuns(): ShiftRun[] {
+    return this.db.prepare('SELECT payload FROM shift_runs ORDER BY rowid').all().map((row) => decode(ShiftRunSchema, row.payload));
+  }
+
+  findIncidentByDedupeKey(dedupeKey: string): IncidentRecord | undefined {
+    const row = this.db.prepare('SELECT * FROM incidents WHERE dedupe_key = ?').get(dedupeKey);
+    return row && incidentFromRow(row);
+  }
+
+  upsertIncident(envelope: z.infer<typeof SentinelIncidentSchema>, context: Pick<IncidentRecord, 'runId' | 'workflowRunId' | 'input' | 'workspaceRoot'>): { created: boolean; incident: IncidentRecord } {
+    const record = IncidentRecordSchema.parse({ ...envelope, ...context, currentStage: 'DETECTED', plan: null });
+    const { changes } = this.db.prepare(`INSERT INTO incidents
+      (incident_id, dedupe_key, run_id, workflow_run_id, current_stage, payload, input, workspace_root)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(dedupe_key) DO NOTHING`).run(
+      record.incidentId, record.dedupeKey, record.runId, record.workflowRunId, record.currentStage,
+      json(SentinelIncidentSchema.parse(envelope)), json(record.input), record.workspaceRoot,
+    );
+    const incident = this.findIncidentByDedupeKey(record.dedupeKey);
+    if (!incident) throw new Error('Incident not stored');
+    return { created: Number(changes) === 1, incident };
+  }
+
+  updateIncidentStage(incidentId: string, currentStage: IncidentState, plan?: InvestigationPlan): void {
+    const existing = this.getIncident(incidentId);
+    if (!existing || (existing.currentStage !== currentStage && !canTransition(existing.currentStage, currentStage))) {
+      throw new Error('Invalid incident stage transition');
+    }
+    const result = this.db.prepare('UPDATE incidents SET current_stage = ?, plan = COALESCE(?, plan) WHERE incident_id = ? AND current_stage = ?')
+      .run(currentStage, plan === undefined ? null : json(InvestigationPlanSchema.parse(plan)), incidentId, existing.currentStage);
+    if (Number(result.changes) !== 1) throw new Error('Incident stage changed concurrently');
+  }
+
+  getIncident(incidentId: string): IncidentRecord | undefined {
+    const row = this.db.prepare('SELECT * FROM incidents WHERE incident_id = ?').get(incidentId);
+    return row && incidentFromRow(row);
+  }
+
+  listIncidents(runId?: string): IncidentRecord[] {
+    const rows = runId === undefined ? this.db.prepare('SELECT * FROM incidents ORDER BY rowid').all()
+      : this.db.prepare('SELECT * FROM incidents WHERE run_id = ? ORDER BY rowid').all(runId);
+    return rows.map(incidentFromRow);
+  }
+
+  saveIncidentCheckpoint(checkpoint: StoredCheckpoint): void {
+    this.db.prepare(`INSERT INTO incident_checkpoints (checkpoint_id, incident_id, created_at, payload)
+      VALUES (?, ?, ?, ?) ON CONFLICT(checkpoint_id) DO NOTHING`).run(checkpoint.checkpointId, checkpoint.incidentId,
+      checkpoint.createdAtUtc, json(StoredCheckpointSchema.parse(checkpoint)));
+  }
+
+  getLatestIncidentCheckpoint(incidentId: string): StoredCheckpoint | undefined {
+    const row = this.db.prepare('SELECT payload FROM incident_checkpoints WHERE incident_id = ? ORDER BY rowid DESC LIMIT 1').get(incidentId);
+    return row && decode(StoredCheckpointSchema, row.payload);
+  }
+
+  recordSideEffectStart(start: Pick<SideEffectRecord, 'idempotencyKey' | 'incidentId' | 'operation' | 'startedAtUtc'>): SideEffectRecord {
+    return this.transaction(() => {
+      const existing = this.getSideEffect(start.idempotencyKey);
+      if (existing) {
+        if (existing.incidentId !== start.incidentId || existing.operation !== start.operation) throw new Error('Side effect key conflict');
+        return existing;
+      }
+      const record = SideEffectRecordSchema.parse({ ...start, status: 'STARTED', endedAtUtc: null, outcome: null });
+      this.db.prepare('INSERT INTO side_effect_journal (idempotency_key, incident_id, status, payload) VALUES (?, ?, ?, ?)')
+        .run(record.idempotencyKey, record.incidentId, record.status, json(record));
+      return decode(SideEffectRecordSchema, json(record));
+    });
+  }
+
+  recordSideEffectOutcome(idempotencyKey: string, outcome: Pick<SideEffectRecord, 'outcome'> & {
+    status: Exclude<SideEffectRecord['status'], 'STARTED'>; endedAtUtc: string;
+  }): SideEffectRecord {
+    return this.transaction(() => {
+      const existing = this.getSideEffect(idempotencyKey);
+      if (existing?.status !== 'STARTED') throw new Error('Side effect is not pending');
+      const record = SideEffectRecordSchema.parse({ ...existing, ...outcome });
+      const payload = json(record);
+      this.db.prepare('UPDATE side_effect_journal SET status = ?, payload = ? WHERE idempotency_key = ?')
+        .run(record.status, payload, idempotencyKey);
+      return decode(SideEffectRecordSchema, payload);
+    });
+  }
+
+  getSideEffect(idempotencyKey: string): SideEffectRecord | undefined {
+    const row = this.db.prepare('SELECT payload FROM side_effect_journal WHERE idempotency_key = ?').get(idempotencyKey);
+    return row && decode(SideEffectRecordSchema, row.payload);
+  }
+
+  listPendingSideEffects(): SideEffectRecord[] {
+    return this.db.prepare("SELECT payload FROM side_effect_journal WHERE status = 'STARTED' ORDER BY rowid").all()
+      .map((row) => decode(SideEffectRecordSchema, row.payload));
+  }
+
+  recordRecoveryEvent(event: RecoveryEvent): void {
+    this.db.prepare('INSERT INTO recovery_events (run_id, incident_id, payload) VALUES (?, ?, ?)')
+      .run(event.runId, event.incidentId, json(RecoveryEventSchema.parse(event)));
+  }
+
+  listRecoveryEvents(runId?: string): RecoveryEvent[] {
+    const rows = runId === undefined ? this.db.prepare('SELECT payload FROM recovery_events ORDER BY sequence').all()
+      : this.db.prepare('SELECT payload FROM recovery_events WHERE run_id = ? ORDER BY sequence').all(runId);
+    return rows.map((row) => decode(RecoveryEventSchema, row.payload));
+  }
+
+  recordAgentRun(run: AgentRun): void {
+    this.db.prepare(`INSERT INTO agent_runs (runtime_run_id, incident_id, checkpoint_id, payload)
+      VALUES (?, ?, ?, ?) ON CONFLICT(runtime_run_id) DO NOTHING`)
+      .run(run.runtimeRunId, run.incidentId, run.checkpointId, json(AgentRunSchema.parse(run)));
+  }
+
+  listAgentRuns(incidentId?: string): AgentRun[] {
+    const rows = incidentId === undefined ? this.db.prepare('SELECT payload FROM agent_runs ORDER BY rowid').all()
+      : this.db.prepare('SELECT payload FROM agent_runs WHERE incident_id = ? ORDER BY rowid').all(incidentId);
+    return rows.map((row) => decode(AgentRunSchema, row.payload));
+  }
+
+  getCounts(): { shifts: number; incidents: number; checkpoints: number; recoveryEvents: number } {
+    const row = this.db.prepare(`SELECT (SELECT COUNT(*) FROM shift_runs) AS shifts,
+      (SELECT COUNT(*) FROM incidents) AS incidents, (SELECT COUNT(*) FROM incident_checkpoints) AS checkpoints,
+      (SELECT COUNT(*) FROM recovery_events) AS recoveryEvents`).get();
+    const count = z.int().nonnegative();
+    return z.object({ shifts: count, incidents: count, checkpoints: count, recoveryEvents: count }).parse(row);
+  }
+
+  transaction<T>(write: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = write();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+}

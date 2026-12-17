@@ -4,3 +4,4 @@ export * from './incident.js';
 export * from './logger.js';
 export * from './redaction.js';
 export * from './state-machine.js';
+export * from './triage.js';

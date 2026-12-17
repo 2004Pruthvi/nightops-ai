@@ -1,6 +1,8 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  resolve: { alias: [{ find: /^@nightops\/(shared|persistence|agents|workflows)$/, replacement: `${fileURLToPath(new URL('./packages/', import.meta.url))}$1/src/index.ts` }] },
   test: {
     include: ['tests/**/*.test.ts', 'sandbox/deployment-service/tests/**/*.test.ts'],
     coverage: {

@@ -73,3 +73,76 @@ After writing all files:
 - Run `npm run test:coverage`
 - Fix any failures cleanly before finishing, and verify `main` stays completely green and free of secrets.
 ```
+
+---
+
+## Phase 3 Prompt — Minimal 2-Agent Omega Workflow & Durable SQLite Recovery Proof
+
+Executed via `tirion.exe --cd C:\Users\pruth\.gemini\antigravity\scratch\nightops-ai --session-id nightops-phase3 --mode build --access auto --shell-sandbox off --prompt "@.tirion/prompts/phase-3.txt" --timeout 600 --format result-json --result-file .tirion/phase-3-result.json`:
+
+```text
+Read DECISIONS.md, docs/ARCHITECTURE.md, docs/AGENTS.md, docs/RECOVERY.md, docs/SECURITY.md, packages/shared/src/*, and inspect the exact TypeScript definitions in node_modules/@future-agi/omega-core/dist/{index,framework,workflow,workflow-runs,sqlite,durable-task-journal-store,ollama-chat}.d.ts before writing code.
+
+Implement PHASE 3 ONLY: the SQLite persistence layer, minimal 2-agent Omega workflow (Sentinel -> Investigator), append-only run event/recovery logging, CLI shift commands (`shift:start`, `shift:status`, `shift:resume`), and real child-process crash recovery tests across the 2-agent superstep boundary.
+
+Note: TypeScript is configured with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `composite`, and ESLint enforces `strictTypeChecked`. Do NOT weaken lint/TS rules, do NOT run `npm install`, and ALWAYS inspect `.d.ts` before importing any `@future-agi/omega-core` / `@future-agi/omega-memory` symbol.
+
+Requirements:
+
+1. `packages/shared`:
+   - Add Zod schemas (`InvestigationPlanSchema`, `TriageInputSchema`, `ShiftRunSchema`, `RecoveryEventSchema`, `RunEventRecordSchema`, `SideEffectRecordSchema`) in `packages/shared/src/incident.ts` (or dedicated modules re-exported from `packages/shared/src/index.ts`), plus `createRunId()` helper and `sanitizeForPrompt(label, untrustedText)` wrapper (`<untrusted_repository_data ...>` delimiters + `redactSecrets`).
+
+2. `packages/persistence` (`node:sqlite` + Omega Stores):
+   - Implement `NightOpsDatabase` using built-in `node:sqlite` (`DatabaseSync`) with WAL mode, `busy_timeout = 5000`, foreign keys ON, and idempotent schema creation for tables:
+     `shift_runs`, `incidents`, `incident_checkpoints`, `side_effect_journal`, `recovery_events`, `agent_runs`, `evidence_passports`.
+   - Implement clean repository/DAO methods:
+     - `createShiftRun`, `updateShiftHeartbeat`, `finishShiftRun`, `getLatestShiftRun`, `listShiftRuns`
+     - `findIncidentByDedupeKey`, `upsertIncident`, `updateIncidentStage`, `getIncident`, `listIncidents`
+     - `saveIncidentCheckpoint`, `getLatestIncidentCheckpoint`
+     - `recordSideEffectStart`, `recordSideEffectResult`, `listPendingSideEffects`, `getSideEffect`
+     - `recordRecoveryEvent`, `listRecoveryEvents`
+     - `recordAgentRun`, `listAgentRuns`
+     - Always call `.close()` safely in lifecycle/test cleanup (no leaked file handles on Windows).
+   - Provide `createOmegaStores(dbPath)` opening `@future-agi/omega-core`'s `SqliteWorkflowRunStore.open(dbPath)` and `SqliteOmegaDurableTaskJournalStore.open(dbPath)` against the same `nightops.sqlite` path.
+   - Implement append-only run log writer (`RunLogWriter`) writing secret-redacted JSON lines to `runs/<run-id>/events.jsonl`, `runs/<run-id>/recovery.jsonl`, and atomic tmp+rename `runs/<run-id>/summary.json`.
+
+3. `packages/agents`:
+   - Export `createNightOpsModelProvider(config, overrideProvider?)` from `@future-agi/omega-core`:
+     - When `NIGHTOPS_OMEGA_MODEL` starts with `ollama:`, construct `createOllamaChatProvider({ model, baseUrl: config.OLLAMA_HOST, numCtx: config.OLLAMA_NUM_CTX, nativeStructuredOutput: true })` and wrap with `createRetryingModelProvider`.
+     - Otherwise delegate to `createProviderFromModel`.
+   - Implement Agent 1 (`createSentinelAgent`) and Agent 2 (`createInvestigatorAgent`) using `@future-agi/omega-core`'s `agent(...)` and `tool(...)` with explicit narrow tool allowlists (no wildcards):
+     - `Sentinel` tools: `incident_dedupe_lookup` (checks `NightOpsDatabase`), `normalize_incident_evidence` (redacts & classifies deterministic `INC-YYYYMMDD-<hash>`).
+     - `Investigator` tools: `workspace_read_file` (strict path containment inside configured workspace root, max byte cap, rejects `..` escape and `.env`/secret files) and `git_diff_summary` (safe `execFile` / argument-array `git status` & `git log -n 3 --stat`, never shell-interpolated).
+     - Investigator enforces epistemic discipline and auto-repair gate: marks low-confidence, protected-path, auth/secret, or insufficient-evidence failures as `repairEligibility: "ESCALATE"` with clear `escalationReason`.
+   - Ensure Zod output validation and `runJson` / structured parsing cleanly for both agents.
+
+4. `packages/workflows`:
+   - Define the 2-agent Omega workflow (`buildTriageWorkflow`) using `@future-agi/omega-core` (`defineWorkflow`, `inputStep`, `agentStep`, `toolStep`, `outputStep`, `workflowEdge`) connecting:
+     `input` -> `sentinel` -> `investigator` -> `output`.
+   - Implement `NightOpsWorkflowCoordinator` orchestrating `AgentWorkflowRunner` with `SqliteWorkflowRunStore`, `SqliteOmegaDurableTaskJournalStore`, `durability: "sync"`, and awaited `onEvent` listener capturing `workflow.checkpointed` synchronously into `NightOpsDatabase` (`incident_checkpoints` + `incidents.currentStage`), `agent_runs`, and `runs/<run-id>/events.jsonl`.
+   - Prevent duplicate incidents deterministically via `dedupeKey` (`sha256` over normalized repo + category + commit/rule + target).
+   - Implement `resumeInterruptedTriageRuns({ db, workflowStore, runner, logWriter, runId })`: loads non-terminal `incidents` + saved Omega `WorkflowRunRecord` (`workflowRunCheckpoint(record, "latest")`), reconciles stage state, invokes `runner.resume(workflow, { input: ... }, { checkpoint })`, avoids re-executing completed `sentinel` work, and records `recovery_events` + `runs/<run-id>/recovery.jsonl` (`duplicatesPrevented`, `interruptedStage`, `resumedFromCheckpointId`, `recoveryDurationMs`).
+
+5. `apps/worker`:
+   - Wire `shift:start`, `shift:status`, `shift:resume`, and `demo` in `apps/worker/src/index.ts` and `cli.ts`:
+     - `shift:status` opens `NightOpsDatabase` (read/init cleanly), outputs real shift + incident + checkpoint + recovery summary (supporting `--json` and human-readable text).
+     - `shift:start` supports `--once` (run a single deterministic poll/triage cycle and exit cleanly, or dry-run with fixture/repo args for local verification), `--db <path>`, `--runs-dir <path>`, `--json`, plus recording genuine `shift_runs` + `runs/<run-id>/events.jsonl`.
+     - `shift:resume` discovers unfinished shift/incident checkpoints from SQLite, executes real `resumeInterruptedTriageRuns`, and outputs recovery results (with `--json` option).
+     - `demo` runs an explicitly `DEMO`-labeled 2-agent local showcase workflow into `runs/demo-<id>/` using a clear `DEMO` tag (or scripted offline fallback only inside `DEMO` mode if Ollama is stopped/unrequested, never written without `"mode": "DEMO"`).
+
+6. Tests (All using `@future-agi/omega-core/testing` `scriptedModel` — zero live API keys or network required):
+   - Update `tests/unit/apps.test.ts` for the wired CLI behavior (`--help`, `shift:status`, `demo`, error exit codes).
+   - Add `tests/unit/persistence.test.ts`: schema creation, `dedupeKey` duplicate incident rejection, stage transitions, side-effect journal transitions, WAL persistence across close/reopen.
+   - Add `tests/integration/triage-workflow.test.ts`: 2-agent Sentinel -> Investigator Omega workflow verifying `ELIGIBLE` path (`INVESTIGATED`), `ESCALATED` path (insufficient/unsafe evidence), and workspace read confinement rejecting traversal/`..`/`.env`.
+   - Add `tests/recovery/two-agent-crash.test.ts`: **real child-process abrupt termination test** (`child.kill('SIGKILL')` on POSIX / `taskkill /F /T /PID` on Windows, or Node child kill via helper worker fixture):
+     - Spawn a child Node process running the 2-agent Omega workflow in SQLite where `sentinel` succeeds and checkpoints synchronously, and `investigator` blocks on a readiness signal after signaling `"CHECKPOINT_SENTINEL_READY"` on stdout.
+     - Abruptly terminate the child OS process!
+     - Spawn/run resume in a fresh process/coordinator using the same `nightops.sqlite` -> assert `sentinel` invocation count stays 1 (checkpointed step NOT re-run), `investigator` completes cleanly on resume, `recovery_events` and `runs/<run-id>/recovery.jsonl` contain a genuine recovery record with `duplicatesPrevented`, and final incident state reaches `INVESTIGATED` / `ESCALATED`.
+
+After implementing and adding tsconfig references (`packages/persistence`, `packages/agents`, `packages/workflows`, `apps/worker`, `tests` as needed):
+- Run `npm run typecheck`
+- Run `npm run lint`
+- Run `npm run test:coverage`
+- Run `npm run build`
+Confirm ALL FOUR exit 0 with zero errors or warnings. Do NOT run `npm install` or `git commit`.
+```

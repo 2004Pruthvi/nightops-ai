@@ -72,3 +72,7 @@ This document maps every criterion of the **WeMakeDevs NIGHT SHIFT Hackathon** r
 - **SonarQube Discovery & Remediation (`2004pruthvi_nightops-ai`):**
   - Baseline scan (`e352e66`, analysis `32c6271d-9ae5-4d2a-9f2d-376967a7dd2b`): `coverage = 86.5%`, `bugs = 2` (`CRITICAL` `typescript:S2871` keys `AaKCSqRfBpjnEgR00okO` and `AaKCSqRfBpjnEgR00okP` in `sandbox/deployment-service/src/release-summary.ts` lines 38 and 40).
   - After Tirion fix (`96dc4a2`): SonarQube Cloud `projectStatus.status = OK`, `alert_status = OK`, `bugs = 0`, `vulnerabilities = 0`, `code_smells = 0`, `duplicated_lines_density = 0.0%`, `coverage = 86.6%`, `new_coverage = 100.0%`.
+
+### Phase 3 Verification (Dec 17, 2026)
+- **Implementation Session:** Tirion session `sess_2696ae26ae93fc8f` built SQLite WAL persistence + Omega `SqliteWorkflowRunStore` + `SqliteOmegaDurableTaskJournalStore` (`packages/persistence`), 2-agent Sentinel -> Investigator workflow with workspace path/symlink confinement and citation corroboration (`packages/agents`, `packages/workflows`), and wired CLI commands (`shift:start`, `shift:status`, `shift:resume`, `demo` in `apps/worker`).
+- **Local Verification:** `typecheck`, `lint`, `build`, and `test:coverage` all passed (**11/11 test files, 69/69 tests, `88.97%` lines / `86.12%` statements**), including real Windows OS process termination (`taskkill /F /T /PID`) crash recovery in `tests/recovery/two-agent-crash.test.ts` verifying `duplicatesPrevented: ["sentinel"]`.
