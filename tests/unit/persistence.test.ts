@@ -10,6 +10,14 @@ import { failure } from '../recovery/triage-fixture.js';
 
 const timestamp = failure.detectedAtUtc;
 
+it('fingerprints a Sonar incident independently of issue-key order, including collation ties', () => {
+  const keys = ['rule-Z', 'rule-é', 'rule-e\u0301'];
+  const input = { ...failure, failureCategory: 'SONAR_ISSUE', sonarIssueKeys: keys } as const;
+  const { dedupeKey, incidentId } = normalizeIncidentEvidence(input);
+  expect(normalizeIncidentEvidence({ ...input, sonarIssueKeys: [...keys].reverse() })).toMatchObject({ dedupeKey, incidentId });
+  expect(keys).toEqual(['rule-Z', 'rule-é', 'rule-e\u0301']);
+});
+
 it('deduplicates incidents, validates transitions and preserves checkpoints and journal state across a WAL reopen', () => {
   const root = mkdtempSync(join(tmpdir(), 'nightops-db-'));
   const path = join(root, 'nightops.sqlite');

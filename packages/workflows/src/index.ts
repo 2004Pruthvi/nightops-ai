@@ -35,8 +35,14 @@ function modelAnswer(output: JsonValue | ContentPart[] | undefined): unknown {
   const content = typeof body === 'string' ? body : Array.isArray(body) ? body.map((part) => (
     part && typeof part === 'object' && !Array.isArray(part) && part.type === 'text' && typeof part.text === 'string' ? part.text : ''
   )).join('') : '';
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(content.trim());
-  try { return JSON.parse(fenced?.[1] ?? content) as unknown; }
+  const trimmed = content.trim();
+  let json = content;
+  if (trimmed.length >= 6 && trimmed.startsWith('```') && trimmed.endsWith('```')) {
+    json = trimmed.slice(3, -3);
+    if (json.slice(0, 4).toLowerCase() === 'json') json = json.slice(4);
+    json = json.trim();
+  }
+  try { return JSON.parse(json) as unknown; }
   catch (error) {
     if (error instanceof SyntaxError) return undefined;
     throw error;

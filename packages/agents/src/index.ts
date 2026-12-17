@@ -24,7 +24,10 @@ export function normalizeIncidentEvidence(input: TriageInput): SentinelIncident 
   const repository = metadata.repository.toLowerCase();
   const normalizedTarget = target.trim().replace(/\s+/g, ' ').replaceAll('\\', '/');
   const ruleOrCommit = metadata.failureCategory === 'SONAR_ISSUE' && metadata.sonarIssueKeys.length > 0
-    ? [...metadata.sonarIssueKeys].sort().join(',') : metadata.commitSha;
+    ? [...metadata.sonarIssueKeys].sort((a, b) => {
+      // Break collation ties so equivalent spellings do not depend on input order.
+      return a.localeCompare(b, 'en') || (a === b ? 0 : a < b ? -1 : 1);
+    }).join(',') : metadata.commitSha;
   const dedupeKey = createHash('sha256').update(JSON.stringify([repository, metadata.failureCategory, ruleOrCommit, normalizedTarget])).digest('hex');
   const date = metadata.detectedAtUtc.slice(0, 10).replaceAll('-', '');
   return SentinelIncidentSchema.parse({

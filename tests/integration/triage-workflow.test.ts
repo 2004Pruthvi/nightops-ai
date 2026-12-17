@@ -78,6 +78,22 @@ it('hands normalized evidence to Investigator, journals the workspace read and s
   });
 });
 
+it.each(['', 'JsOn'])('accepts a fenced investigation plan with info string %j', async (info) => {
+  const answer = `  \n\`\`\`${info}\r\n${JSON.stringify(eligible(failure))}\r\n\`\`\`  \n`;
+  await withTriage(failure, [answer], async ({ coordinator, runId, root }) => {
+    expect((await coordinator.run(runId, failure, root)).currentStage).toBe('INVESTIGATED');
+  });
+});
+
+it('escalates a fenced investigation plan without a closing fence', async () => {
+  const answer = `\`\`\`json\n${JSON.stringify(eligible(failure))}\n${' '.repeat(16_384)}`;
+  await withTriage(failure, [answer], async ({ coordinator, runId, root }) => {
+    const incident = await coordinator.run(runId, failure, root);
+    expect(incident.currentStage).toBe('ESCALATED');
+    expect(incident.plan?.escalationReason).toBe('No valid investigation plan for this incident');
+  });
+});
+
 it.each([
   { label: 'low confidence', change: { confidence: 0.69 }, input: failure, reason: 'below 0.70' },
   { label: 'missing corroboration', change: { evidenceCitations: [{ file, line: 2, excerpt: 'return 9;' }] }, input: failure, reason: 'do not corroborate' },
