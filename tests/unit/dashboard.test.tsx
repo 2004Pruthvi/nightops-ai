@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dashboard } from '../../apps/dashboard/src/index.js';
 import { api, isSafeHttpsUrl, subscribe } from '../../apps/dashboard/src/api/client.js';
 import type { Connection, Overview } from '../../apps/dashboard/src/api/types.js';
@@ -24,7 +24,7 @@ class MockStream extends EventTarget {
   fail() { this.onerror?.(); }
 }
 
-let fixture: Awaited<ReturnType<typeof dashboardFixture>>;
+const fixture = dashboardFixture();
 let responses: Map<string, unknown>;
 let root: Root | undefined;
 const network = vi.fn<typeof globalThis.fetch>();
@@ -70,7 +70,6 @@ async function mount(path = '/') {
   await update(() => { newRoot.render(<Dashboard />); });
 }
 
-beforeAll(async () => { fixture = await dashboardFixture(); });
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('EventSource', MockStream);
