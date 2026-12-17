@@ -10,6 +10,7 @@ export interface DailyReleaseSummary {
 }
 
 const instant = z.iso.datetime({ offset: true });
+const compareStrings = (left: string, right: string) => left.localeCompare(right, 'en');
 
 function dayKey(timestamp: string, formatter: Intl.DateTimeFormat): string {
   if (!instant.safeParse(timestamp).success) {
@@ -35,8 +36,8 @@ export function summarizeReleases(events: readonly DeploymentEvent[], timeZone =
     if (bucket) bucket.push(event);
     else days.set(day, [event]);
   }
-  return [...days.keys()].sort().map((day) => {
+  return [...days.keys()].sort(compareStrings).map((day) => {
     const bucket = days.get(day) ?? [];
-    return { day, timeZone, services: [...new Set(bucket.map((event) => event.service))].sort(), metrics: calculateDeploymentMetrics(bucket) };
+    return { day, timeZone, services: [...new Set(bucket.map((event) => event.service))].sort(compareStrings), metrics: calculateDeploymentMetrics(bucket) };
   });
 }
