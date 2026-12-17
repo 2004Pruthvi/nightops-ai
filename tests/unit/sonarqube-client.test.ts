@@ -8,7 +8,7 @@ it.each(['OK', 'ERROR', 'WARN', 'NONE', 'PENDING', 'UNKNOWN'])('maps %s without 
   await expect(client.getQualityGateStatus()).rejects.toThrow(/selector/);
   expect(fetch).not.toHaveBeenCalled();
   await expect(client.getQualityGateStatus({ pullRequest: 1 })).resolves.toMatchObject({
-    status: status === 'NONE' ? 'PENDING' : status === 'UNKNOWN' ? 'UNAVAILABLE' : status,
+    status: status === 'NONE' ? 'PENDING' : ['UNKNOWN', 'WARN'].includes(status) ? 'UNAVAILABLE' : status,
   });
   const target = fetch.mock.calls[0]?.[0];
   expect(typeof target === 'string' ? target : target instanceof URL ? target.href : target?.url).toContain('pullRequest=1');

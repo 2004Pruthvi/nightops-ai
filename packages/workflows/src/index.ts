@@ -14,6 +14,7 @@ import { InvestigationPlanSchema, TriageInputSchema, redactSecrets, sanitizeForP
 export { AgentWorkflowRunner, defineWorkflow };
 export { NightOpsRemediationCoordinator, type RemediationOptions } from './remediation.js';
 export { NightOpsPipelineCoordinator, type PipelineOptions, type PipelineFailure } from './full-pipeline.js';
+export { NightOpsRecoveryCoordinator } from './reconciliation.js';
 
 export function buildTriageWorkflow(sentinel: OmegaAgent, investigator: OmegaAgent) {
   return defineWorkflow({ id: 'nightops-triage', name: 'NightOps triage',

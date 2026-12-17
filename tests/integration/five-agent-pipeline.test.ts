@@ -91,8 +91,8 @@ it('runs all five agents, preserves outcomes without merging, and recalls the ne
             remediationPlan: { targetFiles: [file], constraints: [], expectedChecks: ['test'], doNotTouch: [] } };
           const investigatorModel = scriptedModel({ id: 'investigator-test', turns: [tool('memory_recall_similar_incidents', { query: 'value assertion' }),
             JSON.stringify(plan), JSON.stringify({ ...plan, incidentId: second.incidentId, confidence: 0.2, repairEligibility: 'ESCALATE' })] });
-          const coordinator = new NightOpsPipelineCoordinator({ database: db, stores, memory, runsDir, reportsDir, investigatorModel,
-            sentinelModel: scriptedModel({ id: 'sentinel-test', turns: [JSON.stringify(first), JSON.stringify(second)] }),
+          const sentinelModel = scriptedModel({ id: 'sentinel-test', turns: [JSON.stringify(first), JSON.stringify(second)] });
+          const coordinator = new NightOpsPipelineCoordinator({ database: db, stores, memory, runsDir, reportsDir, investigatorModel, sentinelModel,
             repairEngineerModel: scriptedModel({ id: 'repair-test', turns: [tool('git_prepare_worktree'), tool('tirion_run_repair'),
               tool('git_capture_diff_stats'), () => JSON.stringify(db.getSideEffect(`git_commit_patch:${first.incidentId}:a1`)?.outcome)] }),
             qualityGuardianModel: scriptedModel({ id: 'quality-test', turns: [tool('verification_gate_evidence'),
@@ -105,7 +105,11 @@ it('runs all five agents, preserves outcomes without merging, and recalls the ne
               verifier: new SandboxVerificationRunner({ commands: [{ name: 'test', command: process.execPath, args: [verify] }] }),
               pushDestination: origin, sonarPollIntervalMs: 10, sonarTimeoutMs: 2_000 },
           });
-          const report = await coordinator.run(runId, [{ input: repaired, workspaceRoot }, { input: unsafe, workspaceRoot }]);
+          const report = await coordinator.run(runId, [{ input: repaired, workspaceRoot }, { input: repaired, workspaceRoot }, { input: unsafe, workspaceRoot }]);
+          expect(sentinelModel.calls).toBe(2);
+          expect(investigatorModel.calls).toBe(3);
+          expect(calls.filter((call) => call.endsWith('POST /repos/org/repo/pulls'))).toHaveLength(1);
+          expect(readFileSync(join(runsDir, runId, 'events.jsonl'), 'utf8')).toContain('incident.duplicate_prevented');
           expect(db.listIncidents(runId).map(({ currentStage }) => currentStage)).toEqual(['COMPLETED', 'COMPLETED']);
           expect(db.getIncident(first.incidentId)?.plan?.similarMemoryIds).toEqual([prior]);
           expect(db.listEvidencePassports(runId).map(({ outcomeStage }) => outcomeStage)).toEqual(['PR_READY', 'ESCALATED']);

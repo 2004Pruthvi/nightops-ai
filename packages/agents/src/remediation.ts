@@ -69,6 +69,6 @@ export function evaluateVerificationGate(input: GateInput): GateDecision {
   const messages = [report.notes, ...(report.conditions ?? []).filter(({ status }) => status !== 'OK')
     .map(({ metricKey, status, actualValue, errorThreshold }) => `${metricKey}: ${status} (${actualValue ?? '?'}; threshold ${errorThreshold ?? '?'})`),
   ...(report.issues ?? []).slice(0, 10).map(({ rule, component, line, message }) => `${rule} ${component}:${String(line ?? '?')} ${message}`)];
-  return { status: report.status === 'ERROR' || report.status === 'WARN' ? 'RETRY' : 'BLOCKED',
+  return { status: report.status === 'ERROR' ? 'RETRY' : 'BLOCKED',
     feedback: { kind: 'sonar', messages: messages.map((message) => redactSecrets(message).slice(0, 2_000)) } };
 }

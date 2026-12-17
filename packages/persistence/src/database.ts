@@ -39,6 +39,7 @@ export type IncidentRecord = z.infer<typeof IncidentRecordSchema>;
 export type StoredCheckpoint = z.infer<typeof StoredCheckpointSchema>;
 export type AgentRun = z.infer<typeof AgentRunSchema>;
 type Row = Record<string, SQLOutputValue>;
+const interruptionReason = 'Interrupted before completion; reconciled on restart';
 
 function json(value: unknown): string {
   // The round trip drops omitted fields and rejects non-JSON payloads at the storage boundary.
@@ -216,12 +217,17 @@ export class NightOpsDatabase {
     return row && decode(StoredCheckpointSchema, row.payload);
   }
 
-  recordSideEffectStart(start: Pick<SideEffectRecord, 'idempotencyKey' | 'incidentId' | 'operation' | 'startedAtUtc'>): SideEffectRecord {
+  recordSideEffectStart(start: Pick<SideEffectRecord, 'idempotencyKey' | 'incidentId' | 'operation' | 'startedAtUtc'>,
+    retryInterrupted = false): SideEffectRecord {
     return this.transaction(() => {
       const existing = this.getSideEffect(start.idempotencyKey);
       if (existing) {
         if (existing.incidentId !== start.incidentId || existing.operation !== start.operation) throw new Error('Side effect key conflict');
-        return existing;
+        if (!retryInterrupted || existing.status !== 'FAILED' ||
+            !z.object({ reason: z.literal(interruptionReason) }).safeParse(existing.outcome).success) return existing;
+        const restarted = SideEffectRecordSchema.parse({ ...start, status: 'STARTED', endedAtUtc: null, outcome: null });
+        this.writeSideEffect(restarted);
+        return restarted;
       }
       const record = SideEffectRecordSchema.parse({ ...start, status: 'STARTED', endedAtUtc: null, outcome: null });
       this.db.prepare('INSERT INTO side_effect_journal (idempotency_key, incident_id, status, payload) VALUES (?, ?, ?, ?)')
@@ -236,12 +242,29 @@ export class NightOpsDatabase {
     return this.transaction(() => {
       const existing = this.getSideEffect(idempotencyKey);
       if (existing?.status !== 'STARTED') throw new Error('Side effect is not pending');
-      const record = SideEffectRecordSchema.parse({ ...existing, ...outcome });
-      const payload = json(record);
-      this.db.prepare('UPDATE side_effect_journal SET status = ?, payload = ? WHERE idempotency_key = ?')
-        .run(record.status, payload, idempotencyKey);
-      return decode(SideEffectRecordSchema, payload);
+      return this.writeSideEffect(SideEffectRecordSchema.parse({ ...existing, ...outcome }));
     });
+  }
+
+  /** Called only after the caller has made retry safe (e.g. restored a dirty checkout). */
+  recordSideEffectInterruption(idempotencyKeys: readonly string[], endedAtUtc: string, discardedTirionKey?: string): void {
+    this.transaction(() => {
+      for (const key of new Set([...idempotencyKeys, ...(discardedTirionKey ? [discardedTirionKey] : [])])) {
+        const existing = this.getSideEffect(key);
+        if (existing && (existing.status === 'STARTED' ||
+            (key === discardedTirionKey && existing.operation === 'tirion_repair' && existing.status === 'SUCCEEDED'))) {
+          this.writeSideEffect(SideEffectRecordSchema.parse({ ...existing, status: 'FAILED', endedAtUtc,
+            outcome: { reason: interruptionReason } }));
+        }
+      }
+    });
+  }
+
+  private writeSideEffect(record: SideEffectRecord): SideEffectRecord {
+    const payload = json(record);
+    this.db.prepare('UPDATE side_effect_journal SET status = ?, payload = ? WHERE idempotency_key = ?')
+      .run(record.status, payload, record.idempotencyKey);
+    return decode(SideEffectRecordSchema, payload);
   }
 
   getSideEffect(idempotencyKey: string): SideEffectRecord | undefined {
@@ -249,9 +272,10 @@ export class NightOpsDatabase {
     return row && decode(SideEffectRecordSchema, row.payload);
   }
 
-  listPendingSideEffects(): SideEffectRecord[] {
-    return this.db.prepare("SELECT payload FROM side_effect_journal WHERE status = 'STARTED' ORDER BY rowid").all()
-      .map((row) => decode(SideEffectRecordSchema, row.payload));
+  listPendingSideEffects(incidentId?: string): SideEffectRecord[] {
+    const rows = incidentId === undefined ? this.db.prepare("SELECT payload FROM side_effect_journal WHERE status = 'STARTED' ORDER BY rowid").all()
+      : this.db.prepare("SELECT payload FROM side_effect_journal WHERE status = 'STARTED' AND incident_id = ? ORDER BY rowid").all(incidentId);
+    return rows.map((row) => decode(SideEffectRecordSchema, row.payload));
   }
 
   recordRecoveryEvent(event: RecoveryEvent): void {

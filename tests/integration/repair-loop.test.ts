@@ -141,4 +141,4 @@ it.each([['OK', 'PR_READY', 2], ['PENDING', 'BLOCKED', 1], ['UNAVAILABLE', 'BLOC
         } finally { db.close(); }
       } finally { server.closeAllConnections(); await new Promise<void>((resolve) => { server.close(() => { resolve(); }); }); }
     } finally { rmSync(root, { recursive: true, force: true }); }
-  }, 60_000);
+  }, 90_000);

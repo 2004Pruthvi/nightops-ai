@@ -34,6 +34,7 @@ export const schema = `
     status TEXT NOT NULL CHECK(status IN ('STARTED', 'SUCCEEDED', 'FAILED')),
     payload TEXT NOT NULL
   );
+  CREATE INDEX IF NOT EXISTS side_effect_journal_pending ON side_effect_journal(incident_id) WHERE status = 'STARTED';
   CREATE TABLE IF NOT EXISTS incident_events (
     sequence INTEGER PRIMARY KEY,
     incident_id TEXT NOT NULL REFERENCES incidents(incident_id),

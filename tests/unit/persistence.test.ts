@@ -57,6 +57,8 @@ it('deduplicates incidents, validates transitions and preserves checkpoints and 
         expect(pending.status).toBe('STARTED');
         expect(database.recordSideEffectStart(start)).toEqual(pending);
         expect(database.listPendingSideEffects()).toEqual([pending]);
+        expect(database.listPendingSideEffects(incidentId)).toEqual([pending]);
+        expect(database.listPendingSideEffects('INC-20260101-other')).toEqual([]);
         expect(() => database.recordSideEffectStart({ ...start, operation: 'different' })).toThrow('Side effect key conflict');
         expect(() => database.recordSideEffectStart({ ...start, incidentId: 'INC-20260101-a' })).toThrow('Side effect key conflict');
         expect(database.recordSideEffectOutcome(start.idempotencyKey, { status: 'SUCCEEDED', endedAtUtc: timestamp,

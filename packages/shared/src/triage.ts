@@ -46,6 +46,7 @@ export const RecoveryEventSchema = z.strictObject({
   resumedStage: IncidentStateSchema,
   resumedFromCheckpointId: text.nullable(),
   duplicatesPrevented: texts,
+  reconciledEffects: texts.optional(),
   recoveryDurationMs: z.int().nonnegative(),
 });
 

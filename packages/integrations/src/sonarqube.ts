@@ -94,7 +94,7 @@ export class SonarQubeClient {
     if (!response.ok) return response.report;
     const { status, conditions } = response.data.projectStatus;
     const known = statuses.safeParse(status);
-    const mapped = known.success ? known.data : ['NONE', 'IN_PROGRESS'].includes(status) ? 'PENDING' : 'UNAVAILABLE';
+    const mapped = known.success && known.data !== 'WARN' ? known.data : ['NONE', 'IN_PROGRESS'].includes(status) ? 'PENDING' : 'UNAVAILABLE';
     return { status: mapped, notes: `SonarQube Quality Gate: ${safeText(status, this.token)}`,
       ...(selector?.analysisId ? { analysisId: selector.analysisId } : {}),
       ...(conditions ? { conditions: conditions.map((entry) => ({ ...entry, metricKey: safeText(entry.metricKey, this.token),

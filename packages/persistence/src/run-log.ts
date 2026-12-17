@@ -22,7 +22,8 @@ export class RunLogWriter {
   }
 
   writeRecovery(event: RecoveryEvent): void {
-    this.append('recovery.jsonl', RecoveryEventSchema.parse(event));
+    const { reconciledEffects, ...rest } = RecoveryEventSchema.parse(event);
+    this.append('recovery.jsonl', { ...rest, ...(reconciledEffects === undefined ? {} : { reconciledEffects }) });
   }
 
   private append(name: string, record: LogValue & { runId: string }): void {

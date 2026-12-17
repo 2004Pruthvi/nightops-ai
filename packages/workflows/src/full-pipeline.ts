@@ -6,6 +6,7 @@ import { IncidentOutcomeSchema, type MorningReport, type RunEventRecord, type Tr
 import { runBoundAgent } from './agent-run.js';
 import { NightOpsTriageCoordinator, type TriageOptions } from './index.js';
 import { NightOpsRemediationCoordinator, type RemediationOptions } from './remediation.js';
+import { NightOpsRecoveryCoordinator } from './reconciliation.js';
 
 export interface PipelineFailure { input: TriageInput; workspaceRoot: string }
 export interface PipelineOptions extends TriageOptions {
@@ -24,12 +25,15 @@ const remediationStages = new Set<IncidentRecord['currentStage']>([
 export class NightOpsPipelineCoordinator {
   private readonly triage: NightOpsTriageCoordinator;
   private readonly remediation: NightOpsRemediationCoordinator;
+  private readonly recovery: NightOpsRecoveryCoordinator;
   private readonly activeRuns = new Set<string>();
 
   constructor(private readonly options: PipelineOptions) {
     this.triage = new NightOpsTriageCoordinator(options);
-    this.remediation = new NightOpsRemediationCoordinator({ ...options.remediation, database: options.database, runsDir: options.runsDir,
-      repairEngineerModel: options.repairEngineerModel, qualityGuardianModel: options.qualityGuardianModel });
+    const remediation = { ...options.remediation, database: options.database, runsDir: options.runsDir,
+      repairEngineerModel: options.repairEngineerModel, qualityGuardianModel: options.qualityGuardianModel };
+    this.remediation = new NightOpsRemediationCoordinator(remediation);
+    this.recovery = new NightOpsRecoveryCoordinator(remediation, this.triage, this.remediation);
   }
 
   /** Process a batch for an existing shift and close out its persisted outcomes. Retry closeout with an empty batch. */
@@ -62,12 +66,7 @@ export class NightOpsPipelineCoordinator {
   private async processIncidents(runId: string, failures: readonly PipelineFailure[]): Promise<void> {
     const { database, remediation: { github } } = this.options;
     for (const { input } of failures) github.assertAllowedRepo(input.repository);
-    for (const incident of database.listIncidents(runId)) {
-      github.assertAllowedRepo(incident.repository);
-      if (incident.currentStage === 'DETECTED' || incident.currentStage === 'INVESTIGATING') {
-        await this.triage.execute(incident, true);
-      }
-    }
+    await this.recovery.reconcileAndResumeIncidents(runId);
     for (const { input, workspaceRoot } of failures) await this.triage.run(runId, input, workspaceRoot);
     for (const incident of database.listIncidents(runId)) {
       if (!remediationStages.has(incident.currentStage)) continue;

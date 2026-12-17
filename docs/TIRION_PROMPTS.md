@@ -169,3 +169,13 @@ Executed via `tirion.exe --cd C:\Users\pruth\.gemini\antigravity\scratch\nightop
 - Investigator `memory_recall_similar_incidents` tool + 5th agent (`morning-briefing`) + 12-question `buildEvidencePassport` in `packages/agents`
 - `@nightops/reporting` generating `reports/morning-report.{md,json,html}` and `runs/<run-id>/morning-report.md`
 - Unified 5-agent `NightOpsPipelineCoordinator` (`DETECTED -> ... -> REPORTED -> COMPLETED`) + `memory-passport-reporting.test.ts` and `five-agent-pipeline.test.ts`.
+
+---
+
+## Phase 6 Prompt — Startup External Reconciliation, Multi-Stage OS Kill Recovery & Resilience Suite
+
+Executed via Tirion session `sess_bd7c455718db7a0a` (`--prompt` from `.tirion/prompts/phase-6.txt`, `--shell-sandbox off`) implementing:
+- `packages/persistence`: `listPendingSideEffects(incidentId?)` & `recordSideEffectInterruption(...)` with restartable vs non-restartable side-effect handling in `packages/workflows/src/remediation-ledger.ts`.
+- `packages/integrations`: `inspectRepairBranchState`, `restoreRepairWorktree`, `resetWorktreeToBase` in `git-worktree.ts`; `findPullRequestByBranch(..., expectedBase)` in `github.ts`; expanded `sonarqube.ts` gate checks.
+- `packages/workflows`: `NightOpsRecoveryCoordinator` (`reconcileAndResumeIncidents` in `reconciliation.ts`) reconciling worktree/branch commits, dirty checkouts, verification state, pushed branches, Draft PRs, and Ready PR promotions across `DETECTED..PR_READY` and recording `recovery_events` + `recovery.jsonl`.
+- `tests/recovery` & `tests/integration`: 5 real OS-kill remediation crash scenarios (`remediation-crash.test.ts`, `remediation-child.ts`, `remediation-fixture.ts`) + `resilience-edge-cases.test.ts` (duplicate PR/branch/incident, 401/403/429 rate-limit, Sonar UNKNOWN/WARN/NONE/MALFORMED/ABORT, bounded Tirion timeout retries, secret redaction).

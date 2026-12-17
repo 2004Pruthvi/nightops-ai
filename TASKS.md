@@ -16,8 +16,8 @@
 | Phase 3 | Minimal 2-Agent Omega Workflow + Durable Recovery Proof | **Tirion** | `[x]` Completed |
 | Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[x]` Completed |
 | Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[x]` Completed |
-| Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[ ]` Next |
-| Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[ ]` Pending |
+| Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[x]` Completed |
+| Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[ ]` Next |
 | Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[ ]` Pending |
 | Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Antigravity Review | `[ ]` Pending |
 | Phase 10 | README, Submission Checklist, Honest Feedback & 3-Min Demo Script | Antigravity + **Tirion** | `[ ]` Pending |
@@ -71,9 +71,9 @@
 - [x] Implement Morning Briefing outputs (`reports/morning-report.md`, `reports/morning-report.json`, standalone HTML export, plus `runs/<run-id>/morning-report.md`) (`packages/reporting/src/{index,render}.ts`).
 
 ### Phase 6 — Crash Recovery & Idempotency Verification (Tirion + QA)
-- [ ] Implement external reconciliation on startup (`DETECTED`..`PR_READY`) for crashes between an external side effect (Git branch, Tirion patch, GitHub draft PR) and checkpoint write.
-- [ ] Implement `npm run test:recovery` with real OS process termination (`SIGKILL` / `taskkill`) mid-stage across Investigation, Repair, Testing, and PR creation.
-- [ ] Implement duplicate incident, duplicate branch, duplicate PR, rate-limit, invalid-credential, Tirion-timeout, and unknown-quality-gate tests.
+- [x] Implement external reconciliation on startup (`DETECTED`..`PR_READY`) for crashes between an external side effect (Git branch, Tirion patch, GitHub draft PR, Ready promotion) and checkpoint write (`packages/persistence/src/database.ts`, `packages/integrations/src/git-worktree.ts`, `packages/workflows/src/{reconciliation,remediation-ledger,full-pipeline}.ts`).
+- [x] Implement `npm run test:recovery` with real OS process termination (`SIGKILL` / `taskkill /F /T /PID`) mid-stage across Sentinel/Investigator (`two-agent-crash.test.ts`) and Repair, Commit Patch, Testing, Draft PR, and Ready promotion (`remediation-crash.test.ts` + `remediation-child.ts`).
+- [x] Implement duplicate incident, duplicate branch, duplicate PR, rate-limit, invalid-credential, Tirion-timeout, and unknown/malformed quality-gate tests (`tests/integration/resilience-edge-cases.test.ts`, `tests/unit/sonarqube-client.test.ts`).
 
 ### Phase 7 — Genuine 6+ Hour Unattended Overnight Run
 - [ ] Implement overnight scheduler (`DurableRunDueTaskScheduler` / interval loop, default 7h target, 10–15 min polling cadence) + append-only `runs/<run-id>/events.jsonl`, `recovery.jsonl`, `summary.json`, `incidents/`, `morning-report.md`.

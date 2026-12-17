@@ -149,10 +149,11 @@ export class GitHubClient {
     throw new Error('GitHub pull request lookup exceeded its page limit');
   }
 
-  async findPullRequestByBranch(repo: string, branchName: string): Promise<PullRequestResult | undefined> {
+  async findPullRequestByBranch(repo: string, branchName: string, expectedBase?: string): Promise<PullRequestResult | undefined> {
     this.assertAllowedRepo(repo);
     RepairBranchSchema.parse(branchName);
     const found = await this.find(repo, { head: `${repo.split('/')[0] ?? ''}:${branchName}` }, (pr) => pr.head.ref === branchName);
+    if (found && expectedBase !== undefined && found.base.ref !== expectedBase) throw new Error('Existing pull request has a different base branch');
     return found && this.redact(PullRequestResultSchema, result(found));
   }
 
