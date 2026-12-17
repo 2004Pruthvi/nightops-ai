@@ -1,0 +1,258 @@
+import { z } from 'zod';
+import { buildRepairPromptData, evaluateVerificationGate } from '@nightops/agents';
+import { assertCleanWorktree, captureWorktreeDiff, commitWorktreePatch, isProtectedRepairPath, prepareRepairWorktree,
+  pushRepairBranch, removeWorktree, repairBranchName, TirionRepairResultSchema, validatePatchDiff, type GitHubClient,
+  type RepairWorktree, type SandboxVerificationRunner, type SonarQubeClient, type TirionRepairRunner } from '@nightops/integrations';
+import { type IncidentRecord, type NightOpsDatabase, type RemediationFields } from '@nightops/persistence';
+import { PullRequestResultSchema, RepairPatchSchema, VerificationCheckSummarySchema, redactSecrets, type RepairFeedback,
+  type SonarReport, type VerificationVerdict } from '@nightops/shared';
+import { RemediationLedger } from './remediation-ledger.js';
+
+interface RemediationOptions {
+  database: NightOpsDatabase; runsDir: string; github: GitHubClient; sonar: SonarQubeClient;
+  tirion: TirionRepairRunner; verifier: SandboxVerificationRunner;
+  baseBranch?: string; pushDestination?: string; pushToken?: string;
+  maxRetries?: number; maxChangedFiles?: number; maxDiffLines?: number;
+  sonarTimeoutMs?: number; sonarPollIntervalMs?: number;
+}
+const worktreeSchema = z.strictObject({ worktreePath: z.string(), branchName: z.string(), baseCommitSha: z.string() });
+const checksSchema = z.array(VerificationCheckSummarySchema);
+const finished = new Set(['PR_READY', 'BLOCKED', 'ESCALATED']);
+
+function fields(record: IncidentRecord): RemediationFields {
+  const { attempt, branchName, prNumber, prUrl, repairPatch, verificationVerdict } = record;
+  return { attempt, branchName, prNumber, prUrl, repairPatch, verificationVerdict };
+}
+
+function attemptOf(record: IncidentRecord): number {
+  if (!record.attempt) throw new Error('Repair attempt is missing');
+  return record.attempt;
+}
+
+function message(error: unknown): string { return redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 4_000); }
+
+export class NightOpsRemediationCoordinator {
+  private readonly retries: number;
+  private readonly active = new Set<string>();
+
+  constructor(private readonly options: RemediationOptions) { this.retries = z.int().min(0).max(2).parse(options.maxRetries ?? 2); }
+
+  async run(incidentId: string): Promise<IncidentRecord> {
+    const initial = this.options.database.getIncident(incidentId);
+    if (!initial) throw new Error('Incident not found');
+    if (finished.has(initial.currentStage)) return initial;
+    this.options.github.assertAllowedRepo(initial.repository);
+    this.plan(initial);
+    if (this.active.has(incidentId)) throw new Error('Incident is already being repaired');
+    this.active.add(incidentId);
+    try {
+      const ledger = new RemediationLedger(this.options.database, this.options.runsDir, initial);
+      let record = initial;
+      while (!finished.has(record.currentStage)) {
+        await this.step(ledger, record);
+        record = ledger.current();
+      }
+      return record;
+    } finally { this.active.delete(incidentId); }
+  }
+
+  private plan(record: IncidentRecord) {
+    const plan = record.plan;
+    if (plan?.repairEligibility !== 'ELIGIBLE' || plan.confidence < 0.7 || plan.incidentId !== record.incidentId ||
+        !plan.remediationPlan.targetFiles.length || plan.remediationPlan.targetFiles.some(isProtectedRepairPath)) {
+      throw new Error('Remediation requires an eligible, scoped investigation');
+    }
+    return plan;
+  }
+
+  private async step(ledger: RemediationLedger, record: IncidentRecord): Promise<void> {
+    switch (record.currentStage) {
+      case 'INVESTIGATED':
+        ledger.stage(record, 'REPAIR_PLANNED', {});
+        return;
+      case 'REPAIR_PLANNED': case 'RETRY_PENDING': {
+        const attempt = (record.attempt ?? 0) + 1;
+        ledger.stage(record, 'REPAIR_STARTED', { attempt, branchName: repairBranchName(record.incidentId, attempt),
+          verificationVerdict: record.verificationVerdict });
+        return;
+      }
+      case 'REPAIR_STARTED': return this.repair(ledger, record);
+      case 'PATCH_CREATED':
+        ledger.stage(record, 'TESTING', fields(record));
+        return;
+      case 'TESTING': return this.verify(ledger, record);
+      case 'TESTS_PASSED':
+        ledger.stage(record, 'SONAR_PENDING', fields(record));
+        return;
+      case 'SONAR_PENDING': return this.sonar(ledger, record);
+      case 'SONAR_PASSED': return this.ready(ledger, record);
+      default: throw new Error('Incident is not in a remediation stage');
+    }
+  }
+
+  private async repair(ledger: RemediationLedger, record: IncidentRecord): Promise<void> {
+    const attempt = attemptOf(record);
+    const plan = this.plan(record);
+    let worktree: RepairWorktree | undefined;
+    let kind: RepairFeedback['kind'] = 'repair';
+    let patch;
+    try {
+      const tree = await ledger.effect(attempt, 'git_worktree_branch', worktreeSchema, () => prepareRepairWorktree({
+        repositoryPath: record.workspaceRoot, incidentId: record.incidentId, attempt, baseCommitSha: record.commitSha,
+      }));
+      worktree = tree;
+      await ledger.effect(attempt, 'sandbox_baseline', checksSchema, async () => {
+        await assertCleanWorktree(tree, record.commitSha);
+        const checks = await this.options.verifier.run(tree.worktreePath, 'before');
+        await assertCleanWorktree(tree, record.commitSha);
+        return checks;
+      });
+      const tirion = await ledger.effect(attempt, 'tirion_repair', TirionRepairResultSchema, () => this.options.tirion.run({
+        worktreePath: tree.worktreePath, sessionName: `nightops-${record.incidentId}-a${String(attempt)}`,
+        repositoryData: buildRepairPromptData(record, plan, attempt, record.verificationVerdict?.feedback),
+      }), false);
+      if (!tirion.succeeded) throw new Error(`${tirion.timedOut ? 'Tirion timed out' : `Tirion exited ${String(tirion.exitCode)}`}: ${tirion.stderr || tirion.summary}`);
+      kind = 'diffGuard';
+      patch = await ledger.effect(attempt, 'git_commit_patch', RepairPatchSchema, async () => {
+        const diff = await captureWorktreeDiff(tree);
+        const guarded = validatePatchDiff(diff, { allowedFiles: plan.remediationPlan.targetFiles.filter((file) => !plan.remediationPlan.doNotTouch.includes(file)),
+          maxChangedFiles: this.options.maxChangedFiles ?? 5, maxDiffLines: this.options.maxDiffLines ?? 250 });
+        if (!guarded.ok) throw new Error(guarded.violations.join('\n'));
+        const afterCommitSha = await commitWorktreePatch(tree, diff);
+        return RepairPatchSchema.parse({ ...diff, afterCommitSha, incidentId: record.incidentId, attempt, worktreePath: tree.worktreePath,
+          branchName: tree.branchName, tirionSessionId: tirion.sessionId, tirionExitCode: tirion.exitCode, tirionSummary: tirion.summary });
+      }, false);
+    } catch (error) {
+      const feedback = { kind, messages: [message(error)] };
+      this.retry(ledger, record, this.verdict(record), feedback);
+      if (worktree) await this.cleanup(ledger, record, worktree);
+      return;
+    }
+    ledger.stage(record, 'PATCH_CREATED', { attempt, branchName: patch.branchName, repairPatch: patch });
+  }
+
+  private patch(record: IncidentRecord) {
+    const patch = record.repairPatch;
+    if (!patch || patch.attempt !== record.attempt || patch.incidentId !== record.incidentId) throw new Error('No patch for this attempt');
+    return { patch, tree: { worktreePath: patch.worktreePath, branchName: patch.branchName, baseCommitSha: patch.beforeCommitSha } };
+  }
+
+  private verdict(record: IncidentRecord): VerificationVerdict {
+    const attempt = attemptOf(record);
+    if (record.verificationVerdict?.attempt === attempt) return record.verificationVerdict;
+    return { incidentId: record.incidentId, attempt, checks: [], testsBefore: null, testsAfter: null, prState: 'NONE', verdict: 'RETRY_NEEDED' };
+  }
+
+  private retry(ledger: RemediationLedger, record: IncidentRecord, verdict: VerificationVerdict, feedback: RepairFeedback): void {
+    const retry = attemptOf(record) <= this.retries;
+    ledger.stage(record, retry ? 'RETRY_PENDING' : 'ESCALATED', { ...fields(record),
+      verificationVerdict: { ...verdict, feedback, verdict: retry ? 'RETRY_NEEDED' : 'ESCALATED' } });
+  }
+
+  private async verify(ledger: RemediationLedger, record: IncidentRecord): Promise<void> {
+    const { patch, tree } = this.patch(record);
+    const attempt = attemptOf(record);
+    const verdict = this.verdict(record);
+    try {
+      const baseline = await ledger.effect(attempt, 'sandbox_baseline', checksSchema, () => Promise.reject(new Error('Missing baseline verification')));
+      verdict.testsBefore = baseline.find(({ name }) => name === 'test')?.testCounts ?? null;
+      verdict.checks = await ledger.effect(attempt, 'sandbox_verification', checksSchema, async () => {
+        await assertCleanWorktree(tree, patch.afterCommitSha);
+        const checks = await this.options.verifier.run(tree.worktreePath, 'after');
+        await assertCleanWorktree(tree, patch.afterCommitSha);
+        return checks;
+      });
+      verdict.testsAfter = verdict.checks.find(({ name }) => name === 'test')?.testCounts ?? null;
+    } catch (error) {
+      this.retry(ledger, record, verdict, { kind: 'test', messages: [message(error)] });
+      await this.cleanup(ledger, record, tree);
+      return;
+    }
+    const decision = evaluateVerificationGate(verdict);
+    if ('feedback' in decision) {
+      this.retry(ledger, record, verdict, decision.feedback);
+      await this.cleanup(ledger, record, tree);
+    } else ledger.stage(record, 'TESTS_PASSED', { ...fields(record), verificationVerdict: { ...verdict, verdict: 'LOCAL_PASSED' } });
+  }
+
+  private async draft(ledger: RemediationLedger, record: IncidentRecord) {
+    const { tree, patch } = this.patch(record);
+    const { github, pushDestination, pushToken, baseBranch } = this.options;
+    const attempt = attemptOf(record);
+    github.assertAllowedRepo(record.repository);
+    await ledger.effect(attempt, 'git_push_repair', z.string(), async () => {
+      const destination = pushDestination ?? `https://github.com/${record.repository}.git`;
+      await pushRepairBranch(tree, patch.afterCommitSha, destination, pushToken ?? process.env.GITHUB_TOKEN);
+      return patch.afterCommitSha;
+    });
+    return ledger.effect(attempt, 'github_draft_pr', PullRequestResultSchema, () => github.createOrReuseDraftPullRequest(record.repository, {
+      branchName: tree.branchName, base: baseBranch ?? 'main', headSha: patch.afterCommitSha, title: `NightOps repair: ${record.incidentId}`,
+      body: `Proposed repair for ${record.incidentId}. Human review is required.`, idempotencyKey: `pr:${record.incidentId}:a${String(attempt)}`,
+    }));
+  }
+
+  private async sonar(ledger: RemediationLedger, record: IncidentRecord): Promise<void> {
+    const { tree, patch } = this.patch(record);
+    const verdict = this.verdict(record);
+    let report: SonarReport;
+    try {
+      const pr = await this.draft(ledger, record);
+      verdict.prNumber = pr.number;
+      verdict.prUrl = pr.url;
+      verdict.prState = pr.draft ? 'DRAFT' : 'READY';
+      const prFields = { ...fields(record), prNumber: pr.number, prUrl: pr.url };
+      ledger.updateFields({ ...prFields, verificationVerdict: verdict });
+      record = ledger.current();
+      if (!pr.draft) throw new Error('The existing pull request was already marked ready outside NightOps');
+      report = await this.options.sonar.pollPullRequestGate(pr.number, patch.afterCommitSha,
+        { timeoutMs: this.options.sonarTimeoutMs ?? 300_000, intervalMs: this.options.sonarPollIntervalMs ?? 5_000 });
+    } catch (error) {
+      this.block(ledger, record, verdict, { kind: 'publication', messages: [message(error)] });
+      await this.cleanup(ledger, record, tree);
+      return;
+    }
+    verdict.sonarReport = report;
+    const decision = evaluateVerificationGate({ ...verdict, sonar: report });
+    if (decision.status === 'SONAR_PASSED') {
+      ledger.stage(record, 'SONAR_PASSED', { ...fields(record), verificationVerdict: verdict });
+      return;
+    }
+    if (!('feedback' in decision)) throw new Error('No SonarQube gate decision');
+    if (decision.status === 'RETRY') this.retry(ledger, record, verdict, decision.feedback);
+    else this.block(ledger, record, verdict, decision.feedback);
+    await this.cleanup(ledger, record, tree);
+  }
+
+  private block(ledger: RemediationLedger, record: IncidentRecord, verdict: VerificationVerdict, feedback: RepairFeedback): void {
+    ledger.stage(record, 'BLOCKED', { ...fields(record), verificationVerdict: { ...verdict, verdict: 'BLOCKED', feedback } });
+  }
+
+  private async ready(ledger: RemediationLedger, record: IncidentRecord): Promise<void> {
+    const { tree } = this.patch(record);
+    const verdict = this.verdict(record);
+    const attempt = attemptOf(record);
+    try {
+      if (evaluateVerificationGate({ ...verdict, sonar: verdict.sonarReport ?? { status: 'UNAVAILABLE', notes: 'Missing gate evidence' } }).status !== 'SONAR_PASSED') {
+        throw new Error('No passing verification evidence for this attempt');
+      }
+      const pr = await this.draft(ledger, record);
+      if (pr.number !== verdict.prNumber) throw new Error('Verified PR identity changed');
+      await ledger.effect(attempt, 'github_pr_ready', PullRequestResultSchema, () => this.options.github.markPullRequestReadyForReview(record.repository, pr));
+    } catch (error) {
+      this.block(ledger, record, verdict, { kind: 'publication', messages: [message(error)] });
+      await this.cleanup(ledger, record, tree);
+      return;
+    }
+    ledger.stage(record, 'PR_READY', { ...fields(record), verificationVerdict: { ...verdict, prState: 'READY', verdict: 'VERIFIED_PR_READY' } });
+    await this.cleanup(ledger, record, tree);
+  }
+
+  private async cleanup(ledger: RemediationLedger, record: IncidentRecord, tree: RepairWorktree): Promise<void> {
+    try {
+      await ledger.effect(attemptOf(record), 'git_remove_worktree', z.null(), async () => {
+        await removeWorktree(record.workspaceRoot, tree);
+        return null;
+      });
+    } catch { /* The journal records cleanup failure without overwriting the repair verdict. */ }
+  }
+}

@@ -7,6 +7,7 @@ import { InvestigationPlanSchema, SentinelIncidentSchema, sanitizeForPrompt,
 import { gitDiffSummary, readWorkspaceFile } from './workspace.js';
 
 export { agent, tool };
+export * from './remediation.js';
 export { assessInvestigation } from './assessment.js';
 export { WORKSPACE_READ_BYTES } from './workspace.js';
 

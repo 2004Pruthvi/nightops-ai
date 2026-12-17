@@ -146,3 +146,15 @@ After implementing and adding tsconfig references (`packages/persistence`, `pack
 - Run `npm run build`
 Confirm ALL FOUR exit 0 with zero errors or warnings. Do NOT run `npm install` or `git commit`.
 ```
+
+---
+
+## Phase 4 Prompt — Closed-Loop Integration: GitHub Actions + Tirion + SonarQube
+
+Executed via `tirion.exe --cd C:\Users\pruth\.gemini\antigravity\scratch\nightops-ai --session-id nightops-phase4 --mode build --access auto --shell-sandbox off --prompt "@.tirion/prompts/phase-4.txt" --timeout 900 --format result-json --result-file .tirion/phase-4-result.json` implementing:
+- `packages/shared` remediation/PR/SonarQube schemas
+- `packages/persistence` incident remediation fields & SQLite additive migration
+- `packages/integrations` (`GitHubClient`, `SonarQubeClient`, `git-worktree.ts`, `DiffGuard`, `TirionRepairRunner` via Omega `SubagentSupervisor` + `CommandSubagentRunner` + `LocalSandbox`, `SandboxVerificationRunner`)
+- `packages/agents` Repair Engineer + Quality Guardian definitions & deterministic verification gate
+- `packages/workflows` closed-loop remediation & retry-bounded (`<= 2` retries -> `ESCALATED`, unknown/unavailable Sonar -> `BLOCKED`) orchestrator
+- Offline unit & integration tests (`github-client.test.ts`, `sonarqube-client.test.ts`, `diff-guard.test.ts`, `repair-loop.test.ts`).

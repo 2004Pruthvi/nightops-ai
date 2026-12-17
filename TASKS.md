@@ -14,8 +14,8 @@
 | Phase 1 | Architecture, Backlog, Specs & First Tirion Prompt | Antigravity | `[x]` Completed |
 | Phase 2 | Project Scaffold, GitHub Repo & SonarQube Cloud + Sample App | **Tirion** (+ user auth) | `[x]` Completed |
 | Phase 3 | Minimal 2-Agent Omega Workflow + Durable Recovery Proof | **Tirion** | `[x]` Completed |
-| Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[ ]` Next |
-| Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[ ]` Pending |
+| Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[x]` Completed |
+| Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[ ]` Next |
 | Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[ ]` Pending |
 | Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[ ]` Pending |
 | Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[ ]` Pending |
@@ -59,10 +59,10 @@
 - [x] Verify process kill & resume across the 2-agent boundary without repeating completed steps. (`tests/recovery/two-agent-crash.test.ts` — real `taskkill /F /T /PID` / `SIGKILL` recovery passing)
 
 ### Phase 4 — Closed-Loop Integration: GitHub Actions + Tirion + SonarQube (Tirion)
-- [ ] Implement GitHub Actions client (workflow runs, failed jobs, job log download/sanitization, branch/draft PR/ready PR APIs, never auto-merge).
-- [ ] Implement SonarQube Cloud Web API client (`ce/task` polling, `qualitygates/project_status`, `issues/search`, `measures/component`, unknown/unavailable -> `SONAR_PENDING` / `BLOCKED`).
-- [ ] Implement isolated `git worktree` manager and Repair Engineer Tirion supervisor (`CommandSubagentRunner` + `SubagentSupervisor` + `LocalSandbox` with Windows `TIRION_HOME`/`LOCALAPPDATA` scoping and parent key isolation).
-- [ ] Implement Quality Guardian local verification (`typecheck`, `lint`, `test`, `build`, diff path/size guard) + draft PR + SonarQube PR/branch analysis verification + max 2 retries -> `ESCALATED`.
+- [x] Implement GitHub Actions client (workflow runs, failed jobs, job log download/sanitization, branch/draft PR/ready PR APIs, never auto-merge). (`packages/integrations/src/github.ts`)
+- [x] Implement SonarQube Cloud Web API client (`ce/task` polling, `qualitygates/project_status`, `issues/search`, `measures/component`, unknown/unavailable -> `SONAR_PENDING` / `BLOCKED`). (`packages/integrations/src/sonarqube.ts`)
+- [x] Implement isolated `git worktree` manager and Repair Engineer Tirion supervisor (`CommandSubagentRunner` + `SubagentSupervisor` + `LocalSandbox` with Windows `TIRION_HOME`/`LOCALAPPDATA` scoping and parent key isolation). (`packages/integrations/src/git-worktree.ts`, `tirion-runner.ts`)
+- [x] Implement Quality Guardian local verification (`typecheck`, `lint`, `test`, `build`, diff path/size guard) + draft PR + SonarQube PR/branch analysis verification + max 2 retries -> `ESCALATED`. (`packages/integrations/src/diff-guard.ts`, `sandbox-verifier.ts`, `packages/agents/src/remediation.ts`, `packages/workflows/src/remediation.ts`)
 
 ### Phase 5 — 5-Agent Team, Living Memory & Evidence Passports (Tirion)
 - [ ] Implement all 5 specialized Omega agents (`Sentinel`, `Investigator`, `Repair Engineer`, `Quality Guardian`, `Morning Briefing`) with Zod contracts and explicit handoffs.

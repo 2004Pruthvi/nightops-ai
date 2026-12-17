@@ -1,0 +1,165 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { z } from 'zod';
+import { CommitShaSchema, SonarMetricsSnapshotSchema, SonarReportSchema, type SonarMetricsSnapshot, type SonarReport } from '@nightops/shared';
+import { deadlineMs, discardBody, httpUrl, jsonBody, safeText, withDeadline } from './http.js';
+
+export interface SonarSelector { pullRequest?: number | string; branch?: string; analysisId?: string }
+interface Scope { pullRequest?: number | string; branch?: string }
+interface SonarOptions { hostUrl?: string; organization: string; projectKey: string; token?: string; fetch?: typeof fetch; timeoutMs?: number }
+interface PollOptions { timeoutMs?: number; intervalMs?: number }
+const ceTaskSchema = z.object({ id: z.string().min(1), status: z.string(), analysisId: z.string().min(1).optional(), revision: CommitShaSchema.optional() });
+type CeTask = z.infer<typeof ceTaskSchema>;
+type SonarResult<T> = { ok: true; data: T } | { ok: false; report: SonarReport };
+const nonEmpty = z.string().trim().min(1);
+const issueList = z.object({ issues: SonarReportSchema.shape.issues.unwrap() });
+const gate = z.object({ projectStatus: z.object({ status: z.string(), conditions: SonarReportSchema.shape.conditions }) });
+const statuses = SonarReportSchema.shape.status;
+const metrics = { bugs: 'bugs', vulnerabilities: 'vulnerabilities', code_smells: 'codeSmells', coverage: 'coverage',
+  duplicated_lines_density: 'duplicatedLinesDensity' } as const;
+const measureList = z.object({ component: z.object({ measures: z.array(z.object({ metric: z.string(), value: z.string().optional() })) }) });
+
+function scopeParams(scope: Scope): Record<string, string> {
+  if (scope.pullRequest !== undefined && scope.branch !== undefined) throw new Error('Select one SonarQube scope');
+  if (scope.pullRequest !== undefined) return { pullRequest: z.string().regex(/^[1-9][0-9]*$/).parse(String(scope.pullRequest)) };
+  return scope.branch === undefined ? {} : { branch: nonEmpty.parse(scope.branch) };
+}
+
+function gateParams(selector?: SonarSelector): Record<string, string> {
+  const scoped = scopeParams(selector ?? {});
+  if (selector?.analysisId !== undefined && Object.keys(scoped).length === 0) return { analysisId: nonEmpty.parse(selector.analysisId) };
+  if (selector?.analysisId === undefined && Object.keys(scoped).length === 1) return scoped;
+  throw new Error('A SonarQube Quality Gate requires exactly one pullRequest, branch, or analysisId selector');
+}
+
+class SonarHttpError extends Error {
+  constructor(readonly status: number) { super(`SonarQube HTTP ${String(status)}`); }
+}
+
+export class SonarQubeClient {
+  private readonly host: URL;
+  private readonly fetcher: typeof fetch;
+  private readonly timeout: number;
+  private readonly token: string | undefined;
+  private readonly organization: string;
+  private readonly projectKey: string;
+
+  constructor(options: SonarOptions) {
+    this.host = httpUrl(options.hostUrl ?? 'https://sonarcloud.io');
+    this.host.pathname = `${this.host.pathname.replace(/\/$/, '')}/`;
+    this.organization = nonEmpty.parse(options.organization);
+    this.projectKey = nonEmpty.parse(options.projectKey);
+    this.fetcher = options.fetch ?? fetch;
+    this.timeout = deadlineMs(options.timeoutMs ?? 15_000);
+    this.token = options.token ?? process.env.SONAR_TOKEN;
+  }
+
+  private async request<T>(endpoint: string, params: Record<string, string>, schema: z.ZodType<T>, budget = this.timeout): Promise<SonarResult<T>> {
+    const url = new URL(`api/${endpoint}`, this.host);
+    url.search = new URLSearchParams({ organization: this.organization, ...params }).toString();
+    try {
+      return await withDeadline(Math.min(this.timeout, budget), async (signal) => {
+        const response = await this.fetcher(url, { signal, redirect: 'error', headers: this.token ? { authorization: `Bearer ${this.token}` } : {} });
+        if (!response.ok) { discardBody(response); throw new SonarHttpError(response.status); }
+        const parsed = schema.safeParse(await jsonBody(response));
+        if (!parsed.success) return { ok: false, report: { status: 'UNAVAILABLE', notes: 'Unexpected SonarQube response' } };
+        return { ok: true, data: parsed.data };
+      });
+    } catch (error) {
+      return { ok: false, report: { status: 'UNAVAILABLE', notes: safeText(error, this.token) } };
+    }
+  }
+
+  async getCeTask(id: string, budget?: number): Promise<SonarResult<CeTask>> {
+    const result = await this.request('ce/task', { id: nonEmpty.parse(id) }, z.object({ task: ceTaskSchema }), budget);
+    return result.ok ? { ok: true, data: result.data.task } : result;
+  }
+
+  async pollCeTaskUntilComplete(id: string, options: PollOptions = {}): Promise<SonarReport> {
+    return poll(options, async (remaining) => {
+      const response = await this.getCeTask(id, remaining);
+      return response.ok ? taskReport(response.data) : response.report;
+    });
+  }
+
+  async getComponentCeActivity(scope: Scope = {}, budget?: number) {
+    return this.request('ce/component', { component: this.projectKey, ...scopeParams(scope) }, z.object({
+      current: ceTaskSchema.nullish(), queue: z.array(ceTaskSchema).default([]),
+    }), budget);
+  }
+
+  async getQualityGateStatus(selector?: SonarSelector, budget?: number): Promise<SonarReport> {
+    const params = gateParams(selector);
+    const response = await this.request('qualitygates/project_status',
+      selector?.analysisId === undefined ? { projectKey: this.projectKey, ...params } : params, gate, budget);
+    if (!response.ok) return response.report;
+    const { status, conditions } = response.data.projectStatus;
+    const known = statuses.safeParse(status);
+    const mapped = known.success ? known.data : ['NONE', 'IN_PROGRESS'].includes(status) ? 'PENDING' : 'UNAVAILABLE';
+    return { status: mapped, notes: `SonarQube Quality Gate: ${safeText(status, this.token)}`,
+      ...(selector?.analysisId ? { analysisId: selector.analysisId } : {}),
+      ...(conditions ? { conditions: conditions.map((entry) => ({ ...entry, metricKey: safeText(entry.metricKey, this.token),
+        status: safeText(entry.status, this.token), actualValue: entry.actualValue === undefined ? undefined : safeText(entry.actualValue, this.token),
+        errorThreshold: entry.errorThreshold === undefined ? undefined : safeText(entry.errorThreshold, this.token) })) } : {}) };
+  }
+
+  async searchOpenIssues(scope: Scope = {}) {
+    const result = await this.request('issues/search', { componentKeys: this.projectKey, resolved: 'false', ...scopeParams(scope) }, issueList);
+    if (!result.ok) return result;
+    return { ok: true as const, data: result.data.issues.map((issue) => ({ ...issue, key: safeText(issue.key, this.token),
+      rule: safeText(issue.rule, this.token), component: safeText(issue.component, this.token), message: safeText(issue.message, this.token) })) };
+  }
+
+  async getMeasures(scope: Scope = {}): Promise<SonarResult<SonarMetricsSnapshot>> {
+    const result = await this.request('measures/component', { component: this.projectKey, metricKeys: Object.keys(metrics).join(','),
+      ...scopeParams(scope) }, measureList);
+    if (!result.ok) return result;
+    const values = Object.fromEntries(Object.entries(metrics).flatMap(([key, field]) => {
+      const value = result.data.component.measures.find(({ metric }) => metric === key)?.value;
+      return value?.trim() ? [[field, Number(value)]] : [];
+    }));
+    const parsed = SonarMetricsSnapshotSchema.safeParse(values);
+    return parsed.success ? { ok: true, data: parsed.data } : { ok: false, report: { status: 'UNAVAILABLE', notes: 'Invalid SonarQube measures' } };
+  }
+
+  /** Only an analysis associated with this PR and exact pushed revision may authorize promotion. */
+  async pollPullRequestGate(pullRequest: number, revision: string, options: PollOptions = {}): Promise<SonarReport> {
+    CommitShaSchema.parse(revision);
+    const report = await poll(options, async (remaining) => {
+      const started = performance.now();
+      const activity = await this.getComponentCeActivity({ pullRequest }, remaining);
+      if (!activity.ok) return activity.report;
+      const candidate = activity.data.current;
+      if (activity.data.queue.length || candidate?.revision !== revision) {
+        return { status: 'PENDING', notes: 'Waiting for a SonarQube PR analysis of the pushed commit' };
+      }
+      const task = taskReport(candidate);
+      if (task.status !== 'OK' || !task.analysisId) return task;
+      const gateReport = await this.getQualityGateStatus({ analysisId: task.analysisId }, Math.max(1, remaining - Math.ceil(performance.now() - started)));
+      return { ...gateReport, ceTaskId: candidate.id, analysisId: task.analysisId };
+    });
+    if (!['ERROR', 'WARN'].includes(report.status)) return report;
+    const issues = await this.searchOpenIssues({ pullRequest });
+    return issues.ok ? { ...report, issues: issues.data } : report;
+  }
+}
+
+function taskReport(task: CeTask): SonarReport {
+  const { id: ceTaskId, status, analysisId } = task;
+  if (status === 'SUCCESS' && analysisId) return { status: 'OK', ceTaskId, analysisId, notes: 'Compute Engine analysis completed (not a Quality Gate result)' };
+  if (['PENDING', 'IN_PROGRESS', 'NONE'].includes(status)) return { status: 'PENDING', ceTaskId, notes: 'Compute Engine analysis is pending' };
+  if (['FAILED', 'CANCELED'].includes(status)) return { status: 'ERROR', ceTaskId, notes: 'Compute Engine analysis failed or was cancelled' };
+  return { status: 'UNAVAILABLE', ceTaskId, notes: 'Missing or unrecognized Compute Engine analysis' };
+}
+
+async function poll(options: PollOptions, check: (remaining: number) => Promise<SonarReport>): Promise<SonarReport> {
+  const end = performance.now() + deadlineMs(options.timeoutMs ?? 300_000);
+  const interval = deadlineMs(options.intervalMs ?? 5_000);
+  let last: SonarReport = { status: 'PENDING', notes: 'No PR analysis yet' };
+  while (performance.now() < end) {
+    last = await check(Math.max(1, Math.ceil(end - performance.now())));
+    if (last.status !== 'PENDING') return last;
+    const remaining = Math.floor(end - performance.now());
+    if (remaining > 0) await delay(Math.min(interval, remaining));
+  }
+  return { ...last, notes: `${last.notes}; polling deadline reached` };
+}

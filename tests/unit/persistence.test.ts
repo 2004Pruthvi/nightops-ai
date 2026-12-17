@@ -34,7 +34,7 @@ it('deduplicates incidents, validates transitions and preserves checkpoints and 
       try {
         expect(reader.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' });
         expect(reader.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map((row) => row.name)).toEqual([
-          'agent_runs', 'evidence_passports', 'incident_checkpoints', 'incidents', 'recovery_events', 'shift_runs', 'side_effect_journal',
+          'agent_runs', 'evidence_passports', 'incident_checkpoints', 'incident_events', 'incidents', 'recovery_events', 'shift_runs', 'side_effect_journal',
         ]);
         expect(() => database.upsertIncident(envelope, { runId, workflowRunId, input: failure, workspaceRoot: root })).toThrow(/foreign key/i);
         database.createShiftRun({ runId, mode: 'SHIFT', status: 'RUNNING', startedAtUtc: timestamp, endedAtUtc: null });

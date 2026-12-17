@@ -1,3 +1,8 @@
+export const remediationColumns = {
+  attempt: 'INTEGER', branch_name: 'TEXT', pr_number: 'INTEGER', pr_url: 'TEXT',
+  repair_patch: 'TEXT', verification_verdict: 'TEXT',
+} as const;
+
 export const schema = `
   CREATE TABLE IF NOT EXISTS shift_runs (
     run_id TEXT PRIMARY KEY, payload TEXT NOT NULL
@@ -11,7 +16,8 @@ export const schema = `
     payload TEXT NOT NULL,
     input TEXT NOT NULL,
     workspace_root TEXT NOT NULL,
-    plan TEXT
+    plan TEXT,
+    ${Object.entries(remediationColumns).map(([name, type]) => `${name} ${type}`).join(', ')}
   );
   CREATE INDEX IF NOT EXISTS incidents_run ON incidents(run_id);
   CREATE INDEX IF NOT EXISTS incidents_stage ON incidents(current_stage);
@@ -28,6 +34,12 @@ export const schema = `
     status TEXT NOT NULL CHECK(status IN ('STARTED', 'SUCCEEDED', 'FAILED')),
     payload TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS incident_events (
+    sequence INTEGER PRIMARY KEY,
+    incident_id TEXT NOT NULL REFERENCES incidents(incident_id),
+    payload TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS incident_events_incident ON incident_events(incident_id);
   CREATE TABLE IF NOT EXISTS recovery_events (
     sequence INTEGER PRIMARY KEY,
     run_id TEXT NOT NULL REFERENCES shift_runs(run_id),

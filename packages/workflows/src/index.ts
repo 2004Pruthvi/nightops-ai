@@ -11,6 +11,7 @@ import { RunLogWriter, type IncidentRecord, type NightOpsDatabase, type OmegaWor
 import { InvestigationPlanSchema, TriageInputSchema, redactSecrets, sanitizeForPrompt, type RecoveryEvent, type TriageInput } from '@nightops/shared';
 
 export { AgentWorkflowRunner, defineWorkflow };
+export { NightOpsRemediationCoordinator } from './remediation.js';
 
 export function buildTriageWorkflow(sentinel: OmegaAgent, investigator: OmegaAgent) {
   return defineWorkflow({ id: 'nightops-triage', name: 'NightOps triage',

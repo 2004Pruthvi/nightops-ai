@@ -6,12 +6,19 @@ import {
   IncidentCheckpointSchema, IncidentIdSchema, IncidentStateSchema, InvestigationPlanSchema, RecoveryEventSchema,
   RunIdSchema, SentinelIncidentSchema, ShiftRunSchema, SideEffectRecordSchema, TriageInputSchema, UtcTimestampSchema,
   canTransition, redactLogValue, type IncidentState, type InvestigationPlan, type RecoveryEvent,
-  type ShiftRun, type SideEffectRecord,
+  type ShiftRun, type SideEffectRecord, RepairPatchSchema, RepairBranchSchema, VerificationVerdictSchema,
+  RunEventRecordSchema, type RunEventRecord,
 } from '@nightops/shared';
-import { schema } from './schema.js';
+import { remediationColumns, schema } from './schema.js';
 
 const text = z.string();
+const RemediationFieldsSchema = z.strictObject({
+  attempt: z.int().min(1).max(3).optional(), branchName: RepairBranchSchema.optional(), prNumber: z.int().positive().optional(),
+  prUrl: z.url().optional(), repairPatch: RepairPatchSchema.optional(), verificationVerdict: VerificationVerdictSchema.optional(),
+});
+export type RemediationFields = z.infer<typeof RemediationFieldsSchema>;
 const IncidentRecordSchema = SentinelIncidentSchema.extend({
+  ...RemediationFieldsSchema.shape,
   runId: RunIdSchema,
   workflowRunId: text.min(1),
   currentStage: IncidentStateSchema,
@@ -48,6 +55,12 @@ function incidentFromRow(row: Row): IncidentRecord {
     runId: row.run_id, workflowRunId: row.workflow_run_id, currentStage: row.current_stage,
     input: decode(TriageInputSchema, row.input), workspaceRoot: row.workspace_root,
     plan: row.plan === null ? null : decode(InvestigationPlanSchema, row.plan),
+    ...(row.attempt == null ? {} : { attempt: row.attempt }),
+    ...(row.branch_name == null ? {} : { branchName: row.branch_name }),
+    ...(row.pr_number == null ? {} : { prNumber: row.pr_number }),
+    ...(row.pr_url == null ? {} : { prUrl: row.pr_url }),
+    ...(row.repair_patch == null ? {} : { repairPatch: decode(RepairPatchSchema, row.repair_patch) }),
+    ...(row.verification_verdict == null ? {} : { verificationVerdict: decode(VerificationVerdictSchema, row.verification_verdict) }),
   });
 }
 
@@ -61,7 +74,13 @@ export class NightOpsDatabase {
       this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
       if (!readOnly) {
         this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
-        this.db.exec(schema);
+        this.transaction(() => {
+          this.db.exec(schema);
+          const columns = new Set(this.db.prepare('PRAGMA table_info(incidents)').all().map((row) => row.name));
+          for (const [name, type] of Object.entries(remediationColumns)) {
+            if (!columns.has(name)) this.db.exec(`ALTER TABLE incidents ADD COLUMN ${name} ${type}`);
+          }
+        });
       }
     } catch (error) {
       this.db.close();
@@ -124,6 +143,27 @@ export class NightOpsDatabase {
     const result = this.db.prepare('UPDATE incidents SET current_stage = ?, plan = COALESCE(?, plan) WHERE incident_id = ? AND current_stage = ?')
       .run(currentStage, plan === undefined ? null : json(InvestigationPlanSchema.parse(plan)), incidentId, existing.currentStage);
     if (Number(result.changes) !== 1) throw new Error('Incident stage changed concurrently');
+  }
+
+  updateRemediationFields(incidentId: string, fields: RemediationFields): void {
+    const safe = decode(RemediationFieldsSchema, json(RemediationFieldsSchema.parse(fields)));
+    const result = this.db.prepare(`UPDATE incidents SET attempt = ?, branch_name = ?, pr_number = ?, pr_url = ?,
+      repair_patch = ?, verification_verdict = ? WHERE incident_id = ?`).run(
+      safe.attempt ?? null, safe.branchName ?? null, safe.prNumber ?? null, safe.prUrl ?? null,
+      safe.repairPatch === undefined ? null : json(safe.repairPatch),
+      safe.verificationVerdict === undefined ? null : json(safe.verificationVerdict), incidentId,
+    );
+    if (Number(result.changes) !== 1) throw new Error('Incident not found');
+  }
+
+  recordIncidentEvent(event: RunEventRecord & { incidentId: string }): void {
+    this.db.prepare('INSERT INTO incident_events (incident_id, payload) VALUES (?, ?)')
+      .run(event.incidentId, json(RunEventRecordSchema.parse(event)));
+  }
+
+  listIncidentEvents(incidentId: string): RunEventRecord[] {
+    return this.db.prepare('SELECT payload FROM incident_events WHERE incident_id = ? ORDER BY sequence').all(incidentId)
+      .map((row) => decode(RunEventRecordSchema, row.payload));
   }
 
   getIncident(incidentId: string): IncidentRecord | undefined {
