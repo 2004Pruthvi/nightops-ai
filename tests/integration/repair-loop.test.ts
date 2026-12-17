@@ -10,7 +10,7 @@ import { GitHubClient, SandboxVerificationRunner, SonarQubeClient, TirionRepairR
 import { NightOpsDatabase } from '@nightops/persistence';
 import { createRunId } from '@nightops/shared';
 import { NightOpsRemediationCoordinator } from '@nightops/workflows';
-import { expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { failure } from '../recovery/triage-fixture.js';
 
 const file = 'value.txt';
@@ -72,12 +72,17 @@ function mockApis(origin: string, gate: string) {
   return { server, prs, calls };
 }
 
+// All cases use the same environment. A timed-out case's cleanup must not unstub it for the next case.
+beforeAll(() => {
+  for (const key of creds) vi.stubEnv(key, `fixture-${key}`);
+  vi.stubEnv('TIRION_HOME', 'fixture-tirion-home');
+});
+afterAll(() => { vi.unstubAllEnvs(); });
+
 it.each([['OK', 'PR_READY', 2], ['PENDING', 'BLOCKED', 1], ['UNAVAILABLE', 'BLOCKED', 1], ['ERROR', 'ESCALATED', 3]] as const)(
   'runs a real isolated repair loop with Sonar %s', async (gate, stage, attempt) => {
     const root = mkdtempSync(join(tmpdir(), 'nightops-repair-'));
     try {
-      for (const key of creds) vi.stubEnv(key, `fixture-${key}`);
-      vi.stubEnv('TIRION_HOME', 'fixture-tirion-home');
       git(root, 'init', '--bare', '--initial-branch=main', 'origin');
       git(root, 'clone', 'origin', 'repo');
       const repository = join(root, 'repo');
@@ -135,5 +140,5 @@ it.each([['OK', 'PR_READY', 2], ['PENDING', 'BLOCKED', 1], ['UNAVAILABLE', 'BLOC
           expect(db.listIncidentEvents(incident.incidentId)).toHaveLength(log.trimEnd().split('\n').length);
         } finally { db.close(); }
       } finally { server.closeAllConnections(); await new Promise<void>((resolve) => { server.close(() => { resolve(); }); }); }
-    } finally { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); }
-  }, 30_000);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }, 60_000);

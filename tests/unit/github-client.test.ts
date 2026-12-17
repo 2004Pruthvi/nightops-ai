@@ -4,6 +4,7 @@ const repo = 'org/repo';
 const sha = 'a'.repeat(40);
 const branchName = 'nightops/fix-incident-a1';
 const input = { branchName, base: 'main', headSha: sha, title: 'Repair', body: 'Evidence', idempotencyKey: 'test:a1' };
+const fetchUrl = (url: Parameters<typeof fetch>[0]): string => typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
 const raw = { number: 1, node_id: 'node', html_url: 'https://example.com/pr/1', draft: true, state: 'open',
   head: { ref: branchName, sha }, base: { ref: 'main' } };
 
@@ -26,7 +27,7 @@ it('reuses a draft and only uses GraphQL to mark it Ready', async () => {
   expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
   await expect(client.markPullRequestReadyForReview(repo, draft)).resolves.toMatchObject({ draft: false });
   const target = fetch.mock.calls[2]?.[0];
-  expect(typeof target === 'string' ? target : target instanceof URL ? target.href : target?.url).toMatch(/\/graphql$/);
+  expect(target === undefined ? undefined : fetchUrl(target)).toMatch(/\/graphql$/);
   expect(fetch.mock.calls[2]?.[1]?.body).toContain('markPullRequestReadyForReview');
   expect(Object.getOwnPropertyNames(GitHubClient.prototype).some((name) => name.toLowerCase().includes('merge'))).toBe(false);
 });
@@ -38,3 +39,57 @@ it.each([[401, {}, /unauthorized/], [403, { 'x-ratelimit-remaining': '0' }, /rat
     const broken = new GitHubClient({ allowedRepos: [repo], token: 'fixture-secret', fetch: () => Promise.reject(new Error('fixture-secret')) });
     await expect(broken.listFailedWorkflowRuns(repo)).rejects.toThrow('[REDACTED]');
   });
+
+it('reads workflow jobs and commit checks and redacts endpoint response text', async () => {
+  const token = 'fixture-token-value';
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ jobs: [{ id: 7, name: 'build', status: 'completed', conclusion: 'failure',
+      steps: [{ name: token, conclusion: 'failure' }] }] }))
+    .mockResolvedValueOnce(Response.json({ check_runs: [{ id: 8, name: 'SonarQube', status: 'completed', conclusion: 'success',
+      details_url: null, output: { summary: token, text: null } }] }));
+  const client = new GitHubClient({ allowedRepos: [repo], fetch, token });
+  await expect(client.getWorkflowRunJobs(repo, 2)).resolves.toEqual([{ id: 7, name: 'build', status: 'completed',
+    conclusion: 'failure', steps: [{ name: '[REDACTED]', conclusion: 'failure' }] }]);
+  await expect(client.listCommitCheckRuns(repo, sha)).resolves.toEqual([{ id: 8, name: 'SonarQube', status: 'completed',
+    conclusion: 'success', details_url: null, output: { summary: '[REDACTED]', text: null } }]);
+  expect(fetch.mock.calls.map(([url]) => fetchUrl(url))).toEqual([
+    `https://api.github.com/repos/${repo}/actions/runs/2/jobs?per_page=100`,
+    `https://api.github.com/repos/${repo}/commits/${sha}/check-runs?per_page=100`,
+  ]);
+  await expect(client.getWorkflowRunJobs(repo, 0)).rejects.toThrow();
+  await expect(client.listCommitCheckRuns(repo, 'HEAD')).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('downloads job logs through redirects without forwarding credentials and drops the partially captured line', async () => {
+  const token = 'fixture-token';
+  const line = `first line ${token}\n`;
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://logs.example.com/redirect' } }))
+    .mockResolvedValueOnce(new Response(null, { status: 307, headers: { location: '/artifact' } }))
+    .mockResolvedValueOnce(new Response(`${line}ghp_partial_credential\nend`));
+  const client = new GitHubClient({ allowedRepos: [repo], fetch, token });
+  await expect(client.getJobLogs(repo, 7, Buffer.byteLength(line) + 5)).resolves.toEqual({ text: 'first line [REDACTED]\n', truncated: true });
+  expect(fetch.mock.calls.map(([url, init]) => [fetchUrl(url), new Headers(init?.headers).get('authorization')])).toEqual([
+    [`https://api.github.com/repos/${repo}/actions/jobs/7/logs`, `Bearer ${token}`],
+    ['https://logs.example.com/redirect', null], ['https://logs.example.com/artifact', null],
+  ]);
+});
+
+it('refuses an insecure job-log redirect and does not call the destination', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(null,
+    { status: 302, headers: { location: 'http://logs.example.com/artifact' } }));
+  const client = new GitHubClient({ allowedRepos: [repo], fetch });
+  await expect(client.getJobLogs(repo, 7)).rejects.toThrow('Insecure GitHub job-log redirect');
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('adopts the draft found via the body marker when the head-filtered lookup misses', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json([{ ...raw, body: `Evidence\n\n<!-- nightops-idempotency-key: ${input.idempotencyKey} -->` }]));
+  const client = new GitHubClient({ allowedRepos: [repo], fetch });
+  await expect(client.createOrReuseDraftPullRequest(repo, input)).resolves.toMatchObject({ number: 1, draft: true, branchName });
+  expect(fetch.mock.calls.map(([url, init]) => [new URL(fetchUrl(url)).searchParams.get('base'), init?.method])).toEqual([
+    [null, undefined], ['main', undefined],
+  ]);
+});

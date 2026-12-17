@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { SqliteOmegaDurableTaskJournalStore, SqliteWorkflowRunStore } from '@future-agi/omega-core';
 
 export * from './database.js';
+export * from './memory-store.js';
 export * from './run-log.js';
 
 export async function openOmegaWorkflowStores(dbPath: string) {

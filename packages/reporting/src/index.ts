@@ -1,4 +1,64 @@
-import type * as omegaMemory from '@future-agi/omega-memory';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { NightOpsDatabase } from '@nightops/persistence';
+import { MORNING_HEADLINE, MorningReportSchema, redactJsonRecord, type MorningReport } from '@nightops/shared';
+import { renderMorningReportHtml, renderMorningReportMarkdown } from './render.js';
 
-/** SDK boundary for future briefing-memory adapters; reports are not generated in Phase 2. */
-export type ReportingMemorySdk = typeof omegaMemory;
+export { renderMorningReportHtml, renderMorningReportMarkdown };
+
+export function composeMorningReport(database: NightOpsDatabase, runId: string, generatedAt = new Date()): MorningReport {
+  const shift = database.getShiftRun(runId);
+  if (!shift) throw new Error('Cannot report on an unknown shift');
+  const { mode, startedAtUtc, endedAtUtc } = shift;
+  const incidents = database.listIncidents(runId);
+  const passports = database.listEvidencePassports(runId);
+  const reported = new Set(passports.map(({ incidentId }) => incidentId));
+  const inProgressIncidents = incidents.filter(({ incidentId }) => !reported.has(incidentId))
+    .map(({ incidentId, repository, currentStage }) => ({ incidentId, repository, currentStage }));
+  const fixedIncidents: MorningReport['fixedIncidents'] = [];
+  const unresolvedIncidents: MorningReport['unresolvedIncidents'] = [];
+  const readyPullRequests: MorningReport['readyPullRequests'] = [];
+  for (const passport of passports) {
+    const { incidentId, repository, outcomeStage, rootCause, whatFailed, nextDeveloperAction: action } = passport;
+    const summary = { incidentId, repository, outcomeStage, rootCause, failure: whatFailed.summary, action };
+    if (outcomeStage === 'PR_READY') {
+      fixedIncidents.push({ ...summary, changedFiles: passport.changedFiles, unifiedDiff: passport.tirionOutput.unifiedDiff,
+        testsBefore: passport.testsBefore, testsAfter: passport.testsAfter });
+      if (action.prState === 'READY' && action.prNumber !== null && action.prUrl !== null) {
+        readyPullRequests.push({ incidentId, repository, number: action.prNumber, url: action.prUrl });
+      }
+    } else unresolvedIncidents.push(summary);
+  }
+  const recoveryEvents = database.listAllRecoveryEvents(runId);
+  return MorningReportSchema.parse({ runId, mode, startedAtUtc, endedAtUtc, headline: MORNING_HEADLINE,
+    durationMs: endedAtUtc === null ? null : Date.parse(endedAtUtc) - Date.parse(startedAtUtc),
+    counts: { totalIncidents: incidents.length, fixedIncidents: fixedIncidents.length, unresolvedIncidents: unresolvedIncidents.length,
+      inProgressIncidents: inProgressIncidents.length, readyPullRequests: readyPullRequests.length, recoveryEvents: recoveryEvents.length },
+    fixedIncidents, unresolvedIncidents, inProgressIncidents, readyPullRequests, recoveryEvents,
+    qualityGates: passports.map(({ incidentId, sonarReport }) => ({ incidentId, ...sonarReport })),
+    nextRecommendedActions: passports.map(({ incidentId, nextDeveloperAction }) => ({ incidentId, checklist: nextDeveloperAction.checklist })),
+    generatedAtUtc: generatedAt.toISOString(),
+  });
+}
+
+function atomicWrite(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporary, content, { encoding: 'utf8', flag: 'wx', mode: 0o600, flush: true });
+    renameSync(temporary, path);
+  } finally { rmSync(temporary, { force: true }); }
+}
+
+export function writeMorningReportArtifacts({ report, reportsDir, runDirectory }: {
+  report: MorningReport; reportsDir: string; runDirectory: string;
+}): void {
+  // Validate after redaction so the written JSON still meets the public schema.
+  const safe = MorningReportSchema.parse(redactJsonRecord(report));
+  const markdown = renderMorningReportMarkdown(safe);
+  atomicWrite(join(reportsDir, 'morning-report.json'), `${JSON.stringify(safe, null, 2)}\n`);
+  atomicWrite(join(reportsDir, 'morning-report.md'), markdown);
+  atomicWrite(join(reportsDir, 'morning-report.html'), renderMorningReportHtml(safe));
+  atomicWrite(join(runDirectory, 'morning-report.md'), markdown);
+}

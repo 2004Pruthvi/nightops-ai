@@ -5,6 +5,6 @@
   "references": [
     { "path": "../packages/shared" }, { "path": "../packages/persistence" },
     { "path": "../packages/agents" }, { "path": "../packages/workflows" }, { "path": "../packages/integrations" },
-    { "path": "../apps/api" }, { "path": "../apps/worker" }
+    { "path": "../packages/reporting" }, { "path": "../apps/api" }, { "path": "../apps/worker" }
   ]
 }

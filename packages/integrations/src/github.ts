@@ -29,7 +29,7 @@ function retryDelay(headers: Headers): string {
   const retry = headers.get('retry-after');
   if (retry && /^\d+$/.test(retry)) return `; retry after ${retry} seconds`;
   const reset = headers.get('x-ratelimit-reset');
-  const date = retry ? Date.parse(retry) : reset && /^\d+$/.test(reset) ? Number(reset) * 1000 : NaN;
+  const date = retry ? Date.parse(retry) : reset && /^\d+$/.test(reset) ? Number(reset) * 1000 : Number.NaN;
   return Number.isFinite(date) ? `; retry after ${String(Math.max(0, Math.ceil((date - Date.now()) / 1000)))} seconds` : '';
 }
 

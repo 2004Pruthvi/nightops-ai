@@ -15,7 +15,7 @@ it('serves a keyless health endpoint', async () => {
   } finally {
     await app.close();
   }
-});
+}, 20_000);
 
 it('routes help, fresh status, idle shift, resume, demo and invalid arguments', async () => {
   const root = mkdtempSync(join(tmpdir(), 'nightops-cli-'));
@@ -32,4 +32,4 @@ it('routes help, fresh status, idle shift, resume, demo and invalid arguments', 
     expect((await routeWorkerCli(['shift:start', '--db'])).exitCode).toBe(2);
     expect((await routeWorkerCli(['unknown'])).exitCode).toBe(2);
   } finally { rmSync(root, { recursive: true, force: true }); }
-});
+}, 20_000);

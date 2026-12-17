@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RunLogWriter, type IncidentRecord, type NightOpsDatabase, type RemediationFields } from '@nightops/persistence';
+import { RunLogWriter, type AgentRun, type IncidentRecord, type NightOpsDatabase, type RemediationFields } from '@nightops/persistence';
 import { redactSecrets, type IncidentState } from '@nightops/shared';
 
 export class RemediationLedger {
@@ -31,6 +31,14 @@ export class RemediationLedger {
       this.db.recordIncidentEvent(event);
     });
     this.log.writeEvent(event);
+  }
+
+  recordAgent({ runtimeRunId, startedAtUtc, endedAtUtc }: Pick<AgentRun, 'runtimeRunId' | 'startedAtUtc' | 'endedAtUtc'>,
+    agent: AgentRun['agent'], status: AgentRun['status']): void {
+    const { incidentId } = this.identity;
+    const checkpoint = this.db.getLatestIncidentCheckpoint(incidentId);
+    if (!checkpoint) throw new Error('Cannot record an agent run without an incident checkpoint');
+    this.db.recordAgentRun({ runtimeRunId, startedAtUtc, endedAtUtc, incidentId, checkpointId: checkpoint.checkpointId, agent, status });
   }
 
   updateFields(fields: RemediationFields): void { this.db.updateRemediationFields(this.identity.incidentId, fields); }

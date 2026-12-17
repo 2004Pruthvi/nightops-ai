@@ -158,3 +158,14 @@ Executed via `tirion.exe --cd C:\Users\pruth\.gemini\antigravity\scratch\nightop
 - `packages/agents` Repair Engineer + Quality Guardian definitions & deterministic verification gate
 - `packages/workflows` closed-loop remediation & retry-bounded (`<= 2` retries -> `ESCALATED`, unknown/unavailable Sonar -> `BLOCKED`) orchestrator
 - Offline unit & integration tests (`github-client.test.ts`, `sonarqube-client.test.ts`, `diff-guard.test.ts`, `repair-loop.test.ts`).
+
+---
+
+## Phase 5 Prompt — 5-Agent Team, Living Memory (`SqliteBrainMemoryBackend`), Evidence Passports & Morning Briefing
+
+Executed via `tirion.exe --cd C:\Users\pruth\.gemini\antigravity\scratch\nightops-ai --session-id nightops-phase5 --mode build --access auto --shell-sandbox off --prompt "@.tirion/prompts/phase-5.txt" --timeout 900 --format result-json --result-file .tirion/phase-5-result.json` implementing:
+- SonarQube `MINOR` remediation (`Number.NaN` in `packages/integrations/src/github.ts:32`) + expanded GitHub client tests
+- `NightOpsLessonMemory` wrapping `@future-agi/omega-core`'s `SqliteBrainMemoryBackend` + `evidence_passports` DAO in `packages/persistence`
+- Investigator `memory_recall_similar_incidents` tool + 5th agent (`morning-briefing`) + 12-question `buildEvidencePassport` in `packages/agents`
+- `@nightops/reporting` generating `reports/morning-report.{md,json,html}` and `runs/<run-id>/morning-report.md`
+- Unified 5-agent `NightOpsPipelineCoordinator` (`DETECTED -> ... -> REPORTED -> COMPLETED`) + `memory-passport-reporting.test.ts` and `five-agent-pipeline.test.ts`.

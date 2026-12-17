@@ -1,19 +1,22 @@
 import { z } from 'zod';
-import { buildRepairPromptData, evaluateVerificationGate } from '@nightops/agents';
+import type { ModelProvider } from '@future-agi/omega-core';
+import { buildRepairPromptData, createQualityGuardianAgent, createRepairEngineerAgent, evaluateVerificationGate } from '@nightops/agents';
 import { assertCleanWorktree, captureWorktreeDiff, commitWorktreePatch, isProtectedRepairPath, prepareRepairWorktree,
   pushRepairBranch, removeWorktree, repairBranchName, TirionRepairResultSchema, validatePatchDiff, type GitHubClient,
   type RepairWorktree, type SandboxVerificationRunner, type SonarQubeClient, type TirionRepairRunner } from '@nightops/integrations';
 import { type IncidentRecord, type NightOpsDatabase, type RemediationFields } from '@nightops/persistence';
 import { PullRequestResultSchema, RepairPatchSchema, VerificationCheckSummarySchema, redactSecrets, type RepairFeedback,
-  type SonarReport, type VerificationVerdict } from '@nightops/shared';
+  type RepairPatch, type SonarReport, type VerificationVerdict } from '@nightops/shared';
+import { runBoundAgent } from './agent-run.js';
 import { RemediationLedger } from './remediation-ledger.js';
 
-interface RemediationOptions {
+export interface RemediationOptions {
   database: NightOpsDatabase; runsDir: string; github: GitHubClient; sonar: SonarQubeClient;
   tirion: TirionRepairRunner; verifier: SandboxVerificationRunner;
   baseBranch?: string; pushDestination?: string; pushToken?: string;
   maxRetries?: number; maxChangedFiles?: number; maxDiffLines?: number;
   sonarTimeoutMs?: number; sonarPollIntervalMs?: number;
+  repairEngineerModel?: ModelProvider; qualityGuardianModel?: ModelProvider;
 }
 const worktreeSchema = z.strictObject({ worktreePath: z.string(), branchName: z.string(), baseCommitSha: z.string() });
 const checksSchema = z.array(VerificationCheckSummarySchema);
@@ -95,8 +98,11 @@ export class NightOpsRemediationCoordinator {
     const plan = this.plan(record);
     let worktree: RepairWorktree | undefined;
     let kind: RepairFeedback['kind'] = 'repair';
-    let patch;
-    try {
+    let patch: RepairPatch;
+    let prepared: Promise<RepairWorktree> | undefined;
+    let repaired: Promise<z.infer<typeof TirionRepairResultSchema>> | undefined;
+    let captured: Promise<RepairPatch> | undefined;
+    const prepare = () => prepared ??= (async () => {
       const tree = await ledger.effect(attempt, 'git_worktree_branch', worktreeSchema, () => prepareRepairWorktree({
         repositoryPath: record.workspaceRoot, incidentId: record.incidentId, attempt, baseCommitSha: record.commitSha,
       }));
@@ -107,13 +113,24 @@ export class NightOpsRemediationCoordinator {
         await assertCleanWorktree(tree, record.commitSha);
         return checks;
       });
-      const tirion = await ledger.effect(attempt, 'tirion_repair', TirionRepairResultSchema, () => this.options.tirion.run({
+      return tree;
+    })();
+    const run = () => repaired ??= (async () => {
+      if (!prepared) throw new Error('Prepare the worktree before running Tirion');
+      const tree = await prepared;
+      const result = await ledger.effect(attempt, 'tirion_repair', TirionRepairResultSchema, () => this.options.tirion.run({
         worktreePath: tree.worktreePath, sessionName: `nightops-${record.incidentId}-a${String(attempt)}`,
         repositoryData: buildRepairPromptData(record, plan, attempt, record.verificationVerdict?.feedback),
       }), false);
-      if (!tirion.succeeded) throw new Error(`${tirion.timedOut ? 'Tirion timed out' : `Tirion exited ${String(tirion.exitCode)}`}: ${tirion.stderr || tirion.summary}`);
+      if (!result.succeeded) throw new Error(`${result.timedOut ? 'Tirion timed out' : `Tirion exited ${String(result.exitCode)}`}: ${result.stderr || result.summary}`);
+      return result;
+    })();
+    const capture = () => captured ??= (async () => {
+      if (!prepared || !repaired) throw new Error('Run Tirion before capturing a repair');
+      const tree = await prepared;
+      const tirion = await repaired;
       kind = 'diffGuard';
-      patch = await ledger.effect(attempt, 'git_commit_patch', RepairPatchSchema, async () => {
+      return ledger.effect(attempt, 'git_commit_patch', RepairPatchSchema, async () => {
         const diff = await captureWorktreeDiff(tree);
         const guarded = validatePatchDiff(diff, { allowedFiles: plan.remediationPlan.targetFiles.filter((file) => !plan.remediationPlan.doNotTouch.includes(file)),
           maxChangedFiles: this.options.maxChangedFiles ?? 5, maxDiffLines: this.options.maxDiffLines ?? 250 });
@@ -122,6 +139,33 @@ export class NightOpsRemediationCoordinator {
         return RepairPatchSchema.parse({ ...diff, afterCommitSha, incidentId: record.incidentId, attempt, worktreePath: tree.worktreePath,
           branchName: tree.branchName, tirionSessionId: tirion.sessionId, tirionExitCode: tirion.exitCode, tirionSummary: tirion.summary });
       }, false);
+    })();
+    try {
+      const model = this.options.repairEngineerModel;
+      if (model) {
+        const entry = createRepairEngineerAgent(model.id, {
+          prepare: async () => ({ ...await prepare() }), run: async () => {
+            const { sessionId, exitCode } = await run();
+            return { sessionId, exitCode };
+          }, capture: async () => ({ ...await capture() }),
+        });
+        const audit = await runBoundAgent(entry, model, record.incidentId, 'Execute the prepared, incident-scoped repair tools in order.');
+        try {
+          // Accept only the actual tool receipt, never a model-supplied patch.
+          await prepared;
+          await repaired;
+          if (!captured) throw new Error('Repair Engineer did not capture a patch');
+          patch = await captured;
+          ledger.recordAgent(audit, 'repair-engineer', 'succeeded');
+        } catch (error) {
+          ledger.recordAgent(audit, 'repair-engineer', 'failed');
+          throw error;
+        }
+      } else {
+        await prepare();
+        await run();
+        patch = await capture();
+      }
     } catch (error) {
       const feedback = { kind, messages: [message(error)] };
       this.retry(ledger, record, this.verdict(record), feedback);
@@ -170,6 +214,7 @@ export class NightOpsRemediationCoordinator {
     }
     const decision = evaluateVerificationGate(verdict);
     if ('feedback' in decision) {
+      await this.recordQualityReview(ledger, record, verdict);
       this.retry(ledger, record, verdict, decision.feedback);
       await this.cleanup(ledger, record, tree);
     } else ledger.stage(record, 'TESTS_PASSED', { ...fields(record), verificationVerdict: { ...verdict, verdict: 'LOCAL_PASSED' } });
@@ -207,11 +252,13 @@ export class NightOpsRemediationCoordinator {
       report = await this.options.sonar.pollPullRequestGate(pr.number, patch.afterCommitSha,
         { timeoutMs: this.options.sonarTimeoutMs ?? 300_000, intervalMs: this.options.sonarPollIntervalMs ?? 5_000 });
     } catch (error) {
+      await this.recordQualityReview(ledger, record, verdict);
       this.block(ledger, record, verdict, { kind: 'publication', messages: [message(error)] });
       await this.cleanup(ledger, record, tree);
       return;
     }
     verdict.sonarReport = report;
+    await this.recordQualityReview(ledger, record, verdict);
     const decision = evaluateVerificationGate({ ...verdict, sonar: report });
     if (decision.status === 'SONAR_PASSED') {
       ledger.stage(record, 'SONAR_PASSED', { ...fields(record), verificationVerdict: verdict });
@@ -221,6 +268,16 @@ export class NightOpsRemediationCoordinator {
     if (decision.status === 'RETRY') this.retry(ledger, record, verdict, decision.feedback);
     else this.block(ledger, record, verdict, decision.feedback);
     await this.cleanup(ledger, record, tree);
+  }
+
+  private async recordQualityReview(ledger: RemediationLedger, record: IncidentRecord, verdict: VerificationVerdict): Promise<void> {
+    const model = this.options.qualityGuardianModel;
+    if (!model) return;
+    const entry = createQualityGuardianAgent(model.id, verdict);
+    const audit = await runBoundAgent(entry, model, record.incidentId, 'Read the independently recorded local and SonarQube verification evidence.');
+    const reviewed = audit.output.toolResults.some(({ name, ok }) => name === 'verification_gate_evidence' && ok);
+    ledger.recordAgent(audit, 'quality-guardian', reviewed ? 'succeeded' : 'failed');
+    if (!reviewed) throw new Error('Quality Guardian did not read the verification evidence');
   }
 
   private block(ledger: RemediationLedger, record: IncidentRecord, verdict: VerificationVerdict, feedback: RepairFeedback): void {

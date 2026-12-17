@@ -15,8 +15,8 @@
 | Phase 2 | Project Scaffold, GitHub Repo & SonarQube Cloud + Sample App | **Tirion** (+ user auth) | `[x]` Completed |
 | Phase 3 | Minimal 2-Agent Omega Workflow + Durable Recovery Proof | **Tirion** | `[x]` Completed |
 | Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[x]` Completed |
-| Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[ ]` Next |
-| Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[ ]` Pending |
+| Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[x]` Completed |
+| Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[ ]` Next |
 | Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[ ]` Pending |
 | Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[ ]` Pending |
 | Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Antigravity Review | `[ ]` Pending |
@@ -65,10 +65,10 @@
 - [x] Implement Quality Guardian local verification (`typecheck`, `lint`, `test`, `build`, diff path/size guard) + draft PR + SonarQube PR/branch analysis verification + max 2 retries -> `ESCALATED`. (`packages/integrations/src/diff-guard.ts`, `sandbox-verifier.ts`, `packages/agents/src/remediation.ts`, `packages/workflows/src/remediation.ts`)
 
 ### Phase 5 — 5-Agent Team, Living Memory & Evidence Passports (Tirion)
-- [ ] Implement all 5 specialized Omega agents (`Sentinel`, `Investigator`, `Repair Engineer`, `Quality Guardian`, `Morning Briefing`) with Zod contracts and explicit handoffs.
-- [ ] Wire Omega `SqliteBrainMemoryBackend` / `SqliteMemoryStore` for recurring CI/SonarQube pattern recall across runs.
-- [ ] Implement Evidence Passport builder answering all 12 required questions with raw links to commits, diffs, tests, SonarQube analysis IDs, PR URLs, handoff timeline, and recovery history.
-- [ ] Implement Morning Briefing outputs (`reports/morning-report.md`, `reports/morning-report.json`, standalone HTML export).
+- [x] Implement all 5 specialized Omega agents (`Sentinel`, `Investigator`, `Repair Engineer`, `Quality Guardian`, `Morning Briefing`) with Zod contracts and explicit handoffs (`packages/agents/src/{index,remediation,evidence-passport,morning-briefing}.ts`, `packages/workflows/src/{full-pipeline,agent-run}.ts`).
+- [x] Wire Omega `SqliteBrainMemoryBackend` for recurring CI/SonarQube pattern recall across runs (`packages/persistence/src/memory-store.ts` `NightOpsLessonMemory`, mode-scoped recall & case-insensitive tag associations).
+- [x] Implement Evidence Passport builder answering all 12 required questions with raw links to commits, diffs, tests, SonarQube analysis IDs, PR URLs, handoff timeline, and recovery history (`packages/shared/src/evidence-passport.ts`, `packages/agents/src/evidence-passport.ts`).
+- [x] Implement Morning Briefing outputs (`reports/morning-report.md`, `reports/morning-report.json`, standalone HTML export, plus `runs/<run-id>/morning-report.md`) (`packages/reporting/src/{index,render}.ts`).
 
 ### Phase 6 — Crash Recovery & Idempotency Verification (Tirion + QA)
 - [ ] Implement external reconciliation on startup (`DETECTED`..`PR_READY`) for crashes between an external side effect (Git branch, Tirion patch, GitHub draft PR) and checkpoint write.

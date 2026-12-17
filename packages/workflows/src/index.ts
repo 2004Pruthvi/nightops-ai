@@ -6,12 +6,14 @@ import {
   type AgentWorkflowRunOutput, type AgentWorkflowStepResult, type ModelProvider, type OmegaAgent,
   type AgentWorkflowCheckpoint, type ContentPart, type JsonValue, type WorkflowRunRecord,
 } from '@future-agi/omega-core';
-import { assessInvestigation, createInvestigatorAgent, createSentinelAgent, normalizeIncidentEvidence } from '@nightops/agents';
-import { RunLogWriter, type IncidentRecord, type NightOpsDatabase, type OmegaWorkflowStores } from '@nightops/persistence';
+import { z } from 'zod';
+import { assessInvestigation, createInvestigatorAgent, createSentinelAgent, MEMORY_RECALL_TOOL, normalizeIncidentEvidence } from '@nightops/agents';
+import { RunLogWriter, type IncidentRecord, type NightOpsDatabase, type NightOpsLessonMemory, type OmegaWorkflowStores } from '@nightops/persistence';
 import { InvestigationPlanSchema, TriageInputSchema, redactSecrets, sanitizeForPrompt, type RecoveryEvent, type TriageInput } from '@nightops/shared';
 
 export { AgentWorkflowRunner, defineWorkflow };
-export { NightOpsRemediationCoordinator } from './remediation.js';
+export { NightOpsRemediationCoordinator, type RemediationOptions } from './remediation.js';
+export { NightOpsPipelineCoordinator, type PipelineOptions, type PipelineFailure } from './full-pipeline.js';
 
 export function buildTriageWorkflow(sentinel: OmegaAgent, investigator: OmegaAgent) {
   return defineWorkflow({ id: 'nightops-triage', name: 'NightOps triage',
@@ -26,6 +28,7 @@ export interface TriageOptions {
   runsDir: string;
   sentinelModel: ModelProvider;
   investigatorModel: ModelProvider;
+  memory?: NightOpsLessonMemory;
   onCheckpoint?: (checkpoint: AgentWorkflowCheckpoint) => void | Promise<void>;
 }
 
@@ -80,7 +83,10 @@ export class NightOpsTriageCoordinator {
       const found = database.findIncidentByDedupeKey(key);
       return found?.incidentId === incident.incidentId ? undefined : found?.incidentId;
     });
-    const investigator = createInvestigatorAgent(investigatorModel.id, incident.workspaceRoot);
+    const { memory } = this.options;
+    const mode = database.getShiftRun(incident.runId)?.mode;
+    const investigator = createInvestigatorAgent(investigatorModel.id, incident.workspaceRoot, memory
+      ? (query, limit) => memory.recallSimilarLessons(query, limit, mode) : undefined);
     const { workflow, tools } = buildTriageWorkflow(sentinel, investigator);
     const registry = new ToolRegistry({ validateInput: true });
     for (const entry of tools) registry.register(entry);
@@ -93,16 +99,28 @@ export class NightOpsTriageCoordinator {
       workflow, input, run: { ...run, id: incident.workflowRunId }, ...(record ? { createdAt: record.createdAt } : {}),
     });
     let toolFailed = false;
+    const recalledIds = new Set<string>();
+    const recallResults = z.array(z.object({ id: z.string() }));
     const runner = new AgentWorkflowRunner({ runtime, agents: [sentinel.spec, investigator.spec], durability: 'sync',
       journal: { store: stores.durableTaskJournalStore, runId: incident.workflowRunId },
       stepHooks: {
         agentRunOptions: ({ node }) => ({ strictToolAllowlist: true,
           journal: { store: stores.durableTaskJournalStore, runId: incident.workflowRunId, epochId: node.id },
-          onToolResult: (result) => { if (node.id === 'investigator' && !result.ok) toolFailed = true; },
+          onToolResult: (result) => {
+            if (node.id !== 'investigator') return;
+            if (!result.ok) toolFailed = true;
+            if (result.ok && result.name === MEMORY_RECALL_TOOL) {
+              const hits = recallResults.safeParse(result.content);
+              if (hits.success) for (const { id } of hits.data) recalledIds.add(id);
+            }
+          },
         }),
         afterNode: ({ node }, { output }) => {
           if (node.id === 'sentinel') return { output: { ...normalized, target: sanitizeForPrompt('target', incident.input.target) } };
-          if (node.id === 'investigator') return { output: assessInvestigation(normalized.incidentId, incident.input, modelAnswer(output), incident.workspaceRoot, toolFailed) };
+          if (node.id === 'investigator') {
+            const plan = assessInvestigation(normalized.incidentId, incident.input, modelAnswer(output), incident.workspaceRoot, toolFailed);
+            return { output: memory ? { ...plan, similarMemoryIds: [...new Set(plan.similarMemoryIds)].filter((id) => recalledIds.has(id)) } : plan };
+          }
         },
       },
       onEvent: (event) => {

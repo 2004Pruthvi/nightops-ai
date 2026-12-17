@@ -7,7 +7,7 @@ import {
   RunIdSchema, SentinelIncidentSchema, ShiftRunSchema, SideEffectRecordSchema, TriageInputSchema, UtcTimestampSchema,
   canTransition, redactLogValue, type IncidentState, type InvestigationPlan, type RecoveryEvent,
   type ShiftRun, type SideEffectRecord, RepairPatchSchema, RepairBranchSchema, VerificationVerdictSchema,
-  RunEventRecordSchema, type RunEventRecord,
+  EvidencePassportSchema, RunEventRecordSchema, type EvidencePassport, type RunEventRecord,
 } from '@nightops/shared';
 import { remediationColumns, schema } from './schema.js';
 
@@ -31,7 +31,7 @@ const StoredCheckpointSchema = IncidentCheckpointSchema.extend({
 });
 const AgentRunSchema = z.strictObject({
   runtimeRunId: text.min(1), incidentId: IncidentIdSchema, checkpointId: text.min(1),
-  agent: z.enum(['sentinel', 'investigator']), status: z.enum(['succeeded', 'failed', 'waiting', 'skipped']),
+  agent: z.enum(['sentinel', 'investigator', 'repair-engineer', 'quality-guardian']), status: z.enum(['succeeded', 'failed', 'waiting', 'skipped']),
   startedAtUtc: UtcTimestampSchema, endedAtUtc: UtcTimestampSchema,
 });
 
@@ -183,6 +183,34 @@ export class NightOpsDatabase {
       checkpoint.createdAtUtc, json(StoredCheckpointSchema.parse(checkpoint)));
   }
 
+  listIncidentCheckpoints(incidentId: string): StoredCheckpoint[] {
+    return this.db.prepare('SELECT payload FROM incident_checkpoints WHERE incident_id = ? ORDER BY rowid').all(incidentId)
+      .map((row) => decode(StoredCheckpointSchema, row.payload));
+  }
+
+  upsertEvidencePassport(passport: EvidencePassport): EvidencePassport {
+    const safe = decode(EvidencePassportSchema, json(EvidencePassportSchema.parse(passport)));
+    const incident = this.getIncident(safe.incidentId);
+    if (incident?.runId !== safe.runId || this.getShiftRun(safe.runId)?.mode !== safe.mode) {
+      throw new Error('Evidence Passport does not match the incident shift');
+    }
+    this.db.prepare(`INSERT INTO evidence_passports (incident_id, payload) VALUES (?, ?)
+      ON CONFLICT(incident_id) DO UPDATE SET payload = excluded.payload`).run(safe.incidentId, json(safe));
+    return safe;
+  }
+
+  getEvidencePassport(incidentId: string): EvidencePassport | undefined {
+    const row = this.db.prepare('SELECT payload FROM evidence_passports WHERE incident_id = ?').get(incidentId);
+    return row && decode(EvidencePassportSchema, row.payload);
+  }
+
+  listEvidencePassports(runId?: string): EvidencePassport[] {
+    const rows = runId === undefined ? this.db.prepare('SELECT payload FROM evidence_passports ORDER BY rowid').all()
+      : this.db.prepare(`SELECT p.payload FROM evidence_passports p JOIN incidents i USING (incident_id)
+          WHERE i.run_id = ? ORDER BY p.rowid`).all(runId);
+    return rows.map((row) => decode(EvidencePassportSchema, row.payload));
+  }
+
   getLatestIncidentCheckpoint(incidentId: string): StoredCheckpoint | undefined {
     const row = this.db.prepare('SELECT payload FROM incident_checkpoints WHERE incident_id = ? ORDER BY rowid DESC LIMIT 1').get(incidentId);
     return row && decode(StoredCheckpointSchema, row.payload);
@@ -236,6 +264,8 @@ export class NightOpsDatabase {
       : this.db.prepare('SELECT payload FROM recovery_events WHERE run_id = ? ORDER BY sequence').all(runId);
     return rows.map((row) => decode(RecoveryEventSchema, row.payload));
   }
+
+  listAllRecoveryEvents(runId?: string): RecoveryEvent[] { return this.listRecoveryEvents(runId); }
 
   recordAgentRun(run: AgentRun): void {
     this.db.prepare(`INSERT INTO agent_runs (runtime_run_id, incident_id, checkpoint_id, payload)

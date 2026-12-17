@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
-  "dependencies": { "@future-agi/omega-memory": "^1.4.2" }
+  "dependencies": { "@nightops/persistence": "0.0.0", "@nightops/shared": "0.0.0" }
 }

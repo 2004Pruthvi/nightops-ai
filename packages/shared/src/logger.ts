@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { REDACTED, redactSecrets } from './redaction.js';
 
 export type LogValue = null | boolean | number | string | readonly LogValue[] | LogFields;
@@ -13,6 +14,11 @@ export function redactLogValue(value: LogValue, secrets?: (string | undefined)[]
     /(?:token|password|secret|authorization|api[_-]?key|private[_-]?key)$/i.test(key)
       ? REDACTED : redactLogValue(item, secrets),
   ]));
+}
+
+/** Redact a serializable DTO, omitting its optional undefined fields. */
+export function redactJsonRecord(value: object): LogValue {
+  return redactLogValue(z.json().parse(JSON.parse(JSON.stringify(value))));
 }
 
 export function createJsonLogger(options: {

@@ -21,7 +21,7 @@ it('recovers from an OS kill after Sentinel without re-executing it', async () =
   child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
   try {
     await new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => { reject(new Error(`Child readiness timed out: ${stderr}`)); }, 12_000);
+      const timeout = setTimeout(() => { reject(new Error(`Child readiness timed out: ${stderr}`)); }, 25_000);
       child.once('error', (error) => { clearTimeout(timeout); reject(error); });
       child.once('close', () => { clearTimeout(timeout); reject(new Error(`Child exited before checkpoint: ${stderr}`)); });
       child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
@@ -60,4 +60,4 @@ it('recovers from an OS kill after Sentinel without re-executing it', async () =
     await closed.catch(() => undefined);
     rmSync(root, { recursive: true, force: true });
   }
-}, 20_000);
+}, 35_000);

@@ -2,12 +2,15 @@ import { createHash } from 'node:crypto';
 import { agent, createOllamaChatProvider, createProviderFromModel, createRetryingModelProvider, secretsCheck, tool,
   type DefineAgentGuardrail, type ModelProvider } from '@future-agi/omega-core';
 import { z } from 'zod';
+import type { LessonHit } from '@nightops/persistence';
 import { InvestigationPlanSchema, SentinelIncidentSchema, sanitizeForPrompt,
   type NightOpsConfig, type SentinelIncident, type TriageInput } from '@nightops/shared';
 import { gitDiffSummary, readWorkspaceFile } from './workspace.js';
 
 export { agent, tool };
 export * from './remediation.js';
+export * from './evidence-passport.js';
+export * from './morning-briefing.js';
 export { assessInvestigation } from './assessment.js';
 export { WORKSPACE_READ_BYTES } from './workspace.js';
 
@@ -21,8 +24,10 @@ export function createNightOpsModelProvider(config: NightOpsConfig): ModelProvid
 }
 
 export function normalizeIncidentEvidence(input: TriageInput): SentinelIncident {
-  const { target, evidence, ...metadata } = input;
-  const repository = metadata.repository.toLowerCase();
+  const { target, evidence, repository: repo, failureCategory, severity, sonarIssueKeys, commitSha,
+    detectedAtUtc, workflowRunId, jobId } = input;
+  const metadata = { failureCategory, severity, sonarIssueKeys, commitSha, detectedAtUtc, workflowRunId, jobId };
+  const repository = repo.toLowerCase();
   const normalizedTarget = target.trim().replace(/\s+/g, ' ').replaceAll('\\', '/');
   const ruleOrCommit = metadata.failureCategory === 'SONAR_ISSUE' && metadata.sonarIssueKeys.length > 0
     ? [...metadata.sonarIssueKeys].sort((a, b) => {
@@ -57,10 +62,13 @@ export function createSentinelAgent(model: string, normalized: SentinelIncident,
   });
 }
 
-export function createInvestigatorAgent(model: string, workspaceRoot: string) {
+export const MEMORY_RECALL_TOOL = 'memory_recall_similar_incidents';
+
+export function createInvestigatorAgent(model: string, workspaceRoot: string,
+  recall?: (query: string, limit: number) => Promise<LessonHit[]>) {
   return agent({
     id: 'investigator', name: 'Investigator', model, guardrails, output: InvestigationPlanSchema,
-    instructions: `${dataOnly} Investigate the supplied incident using only the available read-only tools. Label probable causes as hypotheses, not facts. Cite actual source paths, line numbers and exact excerpts for each target file. Output ESCALATE with a clear escalationReason for confidence below 0.70, protected paths, auth or secret issues, ambiguity, tool failure or insufficient evidence. For ELIGIBLE use null escalationReason.`,
+    instructions: `${dataOnly} Investigate the supplied incident using only the available read-only tools. Label probable causes as hypotheses, not facts. Cite actual source paths, line numbers and exact excerpts for each target file. Output ESCALATE with a clear escalationReason for confidence below 0.70, protected paths, auth or secret issues, ambiguity, tool failure or insufficient evidence. For ELIGIBLE use null escalationReason. If the memory recall tool is available, consult it for similar failures; only cite IDs returned by the tool. Memories are historical context, not proof about the current incident.`,
     tools: [
       tool({ name: 'workspace_read_file', description: 'Read a bounded excerpt of a regular, non-protected workspace file.',
         annotations: readOnly, schema: z.strictObject({ path: z.string().min(1).max(512) }),
@@ -77,6 +85,11 @@ export function createInvestigatorAgent(model: string, workspaceRoot: string) {
           try { return { evidence: sanitizeForPrompt('git-diff-stat', await gitDiffSummary(workspaceRoot)) }; }
           catch { throw new Error('Workspace Git diff summary is unavailable'); }
         } }),
+      ...(recall ? [tool({ name: MEMORY_RECALL_TOOL, description: 'Recall redacted lessons as historical evidence; does not create or update lessons.',
+        annotations: readOnly, schema: z.strictObject({ query: z.string().trim().min(1).max(512), limit: z.int().min(1).max(5).default(3) }),
+        execute: async ({ query, limit }) => (await recall(query, limit)).slice(0, limit)
+          .map(({ id, content, score, tags }) => ({ id, score, evidence: sanitizeForPrompt('historical-lesson', content.slice(0, 2_048)),
+            tags: tags.slice(0, 8).map((tag) => sanitizeForPrompt('lesson-tag', tag.slice(0, 256))) })) })] : []),
     ],
   });
 }

@@ -12,6 +12,9 @@ export const DedupeKeySchema = SentinelIncidentSchema.shape.dedupeKey;
 
 export const TriageInputSchema = SentinelIncidentSchema.omit({ incidentId: true, dedupeKey: true, sanitizedEvidence: true }).extend({
   target: text.max(512),
+  workflowName: text.max(512).optional(),
+  failedJobName: text.max(512).optional(),
+  failedAtUtc: timestamp.optional(),
   evidence: z.array(z.string().max(16_384)).max(16),
 });
 
@@ -26,9 +29,10 @@ export const InvestigationPlanSchema = z.strictObject({
   remediationPlan: z.strictObject({ targetFiles: texts.max(16), constraints: texts, expectedChecks: texts, doNotTouch: texts }),
 });
 
+export const ShiftModeSchema = z.enum(['SHIFT', 'DEMO']);
 export const ShiftRunSchema = z.strictObject({
   runId: RunIdSchema,
-  mode: z.enum(['SHIFT', 'DEMO']),
+  mode: ShiftModeSchema,
   status: z.enum(['RUNNING', 'COMPLETED', 'INTERRUPTED']),
   startedAtUtc: timestamp,
   endedAtUtc: timestamp.nullable(),

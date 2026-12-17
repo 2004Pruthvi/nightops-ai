@@ -1,0 +1,163 @@
+import type { ModelProvider } from '@future-agi/omega-core';
+import { buildEvidencePassport, createMorningBriefingAgent } from '@nightops/agents';
+import { RunLogWriter, type IncidentRecord } from '@nightops/persistence';
+import { composeMorningReport, writeMorningReportArtifacts } from '@nightops/reporting';
+import { IncidentOutcomeSchema, type MorningReport, type RunEventRecord, type TriageInput } from '@nightops/shared';
+import { runBoundAgent } from './agent-run.js';
+import { NightOpsTriageCoordinator, type TriageOptions } from './index.js';
+import { NightOpsRemediationCoordinator, type RemediationOptions } from './remediation.js';
+
+export interface PipelineFailure { input: TriageInput; workspaceRoot: string }
+export interface PipelineOptions extends TriageOptions {
+  remediation: Omit<RemediationOptions, 'database' | 'runsDir' | 'repairEngineerModel' | 'qualityGuardianModel'>;
+  repairEngineerModel: ModelProvider;
+  qualityGuardianModel: ModelProvider;
+  morningBriefingModel: ModelProvider;
+  reportsDir?: string;
+}
+
+const remediationStages = new Set<IncidentRecord['currentStage']>([
+  'INVESTIGATED', 'REPAIR_PLANNED', 'REPAIR_STARTED', 'PATCH_CREATED', 'TESTING', 'TESTS_PASSED',
+  'SONAR_PENDING', 'SONAR_PASSED', 'RETRY_PENDING',
+]);
+
+export class NightOpsPipelineCoordinator {
+  private readonly triage: NightOpsTriageCoordinator;
+  private readonly remediation: NightOpsRemediationCoordinator;
+  private readonly activeRuns = new Set<string>();
+
+  constructor(private readonly options: PipelineOptions) {
+    this.triage = new NightOpsTriageCoordinator(options);
+    this.remediation = new NightOpsRemediationCoordinator({ ...options.remediation, database: options.database, runsDir: options.runsDir,
+      repairEngineerModel: options.repairEngineerModel, qualityGuardianModel: options.qualityGuardianModel });
+  }
+
+  /** Process a batch for an existing shift and close out its persisted outcomes. Retry closeout with an empty batch. */
+  async run(runId: string, failures: readonly PipelineFailure[] = []): Promise<MorningReport> {
+    const { database, runsDir } = this.options;
+    const shift = database.getShiftRun(runId);
+    if (!shift) throw new Error('Shift run not found');
+    if (shift.endedAtUtc !== null && failures.length) throw new Error('A closed intake cannot accept more failures; retry with an empty batch');
+    if (this.activeRuns.has(runId)) throw new Error('Shift pipeline is already running');
+    this.activeRuns.add(runId);
+    try {
+      await this.processIncidents(runId, failures);
+      const recoveryEvents = database.listAllRecoveryEvents(runId);
+      database.transaction(() => {
+        for (const incident of database.listIncidents(runId)) {
+          if (incident.currentStage === 'COMPLETED' || incident.currentStage === 'REPORTED') {
+            if (!database.getEvidencePassport(incident.incidentId)) throw new Error('Reported incident is missing a passport');
+            continue;
+          }
+          if (!IncidentOutcomeSchema.safeParse(incident.currentStage).success) throw new Error('Shift has an unfinished incident');
+          database.upsertEvidencePassport(buildEvidencePassport({ shift, incident, recoveryEvents,
+            checkpoints: database.listIncidentCheckpoints(incident.incidentId), agentRuns: database.listAgentRuns(incident.incidentId) }));
+        }
+        if (shift.endedAtUtc === null) database.updateShiftRun(runId, { status: 'RUNNING', endedAtUtc: new Date().toISOString() });
+      });
+      return await this.brief(new RunLogWriter(runsDir, runId));
+    } finally { this.activeRuns.delete(runId); }
+  }
+
+  private async processIncidents(runId: string, failures: readonly PipelineFailure[]): Promise<void> {
+    const { database, remediation: { github } } = this.options;
+    for (const { input } of failures) github.assertAllowedRepo(input.repository);
+    for (const incident of database.listIncidents(runId)) {
+      github.assertAllowedRepo(incident.repository);
+      if (incident.currentStage === 'DETECTED' || incident.currentStage === 'INVESTIGATING') {
+        await this.triage.execute(incident, true);
+      }
+    }
+    for (const { input, workspaceRoot } of failures) await this.triage.run(runId, input, workspaceRoot);
+    for (const incident of database.listIncidents(runId)) {
+      if (!remediationStages.has(incident.currentStage)) continue;
+      if (incident.plan?.repairEligibility === 'ELIGIBLE') await this.remediation.run(incident.incidentId);
+      else if (incident.currentStage === 'INVESTIGATED') database.updateIncidentStage(incident.incidentId, 'ESCALATED');
+    }
+  }
+
+  private async storeLessons(runId: string): Promise<number> {
+    const { database, memory } = this.options;
+    if (!memory) return 0;
+    let stored = 0;
+    for (const passport of database.listEvidencePassports(runId)) {
+      if (database.getIncident(passport.incidentId)?.currentStage === 'COMPLETED') continue;
+      await memory.rememberIncidentLesson({ incidentId: passport.incidentId, repository: passport.repository,
+        failureCategory: passport.whatFailed.category, target: passport.whatFailed.summary, outcomeStage: passport.outcomeStage,
+        rootCause: passport.rootCause.summary, mode: passport.mode,
+        resolutionSummary: [passport.tirionOutput.summary, ...passport.nextDeveloperAction.checklist].join('\n'),
+        tags: [passport.outcomeStage],
+      });
+      stored++;
+    }
+    return stored;
+  }
+
+  private async brief(log: RunLogWriter): Promise<MorningReport> {
+    const { database, morningBriefingModel, reportsDir = 'reports' } = this.options;
+    const { runId } = log;
+    const state: { report?: MorningReport; lessons?: Promise<number>; lessonsDone: boolean; written: boolean } = {
+      lessonsDone: false, written: false,
+    };
+    const agent = createMorningBriefingAgent(morningBriefingModel.id, {
+      readShift: () => state.report ??= composeMorningReport(database, runId),
+      storeLessons: async () => {
+        if (!state.report) throw new Error('Read the persisted shift first');
+        const stored = await (state.lessons ??= this.storeLessons(runId));
+        state.lessonsDone = true;
+        return stored;
+      },
+      writeArtifacts: () => {
+        const { report, lessonsDone } = state;
+        if (!report || !lessonsDone) throw new Error('Read the shift and store its lessons first');
+        if (!state.written) writeMorningReportArtifacts({ report, reportsDir, runDirectory: log.directory });
+        state.written = true;
+      },
+    });
+    const audit = await runBoundAgent(agent, morningBriefingModel, runId, 'Close out this shift using only the three shift-bound tools.');
+    const { report, written } = state;
+    if (!report || !written) throw new Error('Morning Briefing did not write the shift artifacts');
+    const { runtimeRunId, startedAtUtc, endedAtUtc } = audit;
+    this.completeIncidents(log);
+    log.writeEvent({ runId, kind: 'morning-briefing.completed', timestamp: endedAtUtc, details: { runtimeRunId, startedAtUtc, mode: report.mode } });
+    const shift = database.updateShiftRun(runId, { status: 'COMPLETED', endedAtUtc: report.endedAtUtc });
+    log.writeSummary({ ...shift, generatedAtUtc: report.generatedAtUtc, counts: report.counts,
+      incidents: database.listIncidents(runId).map(({ incidentId, currentStage }) => ({ incidentId, currentStage })),
+      briefing: { agent: 'morning-briefing', runtimeRunId, startedAtUtc, endedAtUtc },
+    });
+    return report;
+  }
+
+  private completeIncidents(log: RunLogWriter): void {
+    const { database } = this.options;
+    const events: RunEventRecord[] = [];
+    database.transaction(() => {
+      for (const incident of database.listIncidents(log.runId)) {
+        const { incidentId, workflowRunId, attempt = 0, currentStage } = incident;
+        if (currentStage === 'COMPLETED') continue;
+        const passport = database.getEvidencePassport(incidentId);
+        if (!passport || currentStage !== 'REPORTED' && currentStage !== passport.outcomeStage) {
+          throw new Error('Incident no longer matches the published evidence');
+        }
+        const prior = database.getLatestIncidentCheckpoint(incidentId);
+        const completed = new Set(prior?.completedStages ?? []);
+        let from = currentStage;
+        const stages = currentStage === 'REPORTED' ? ['COMPLETED'] as const : ['REPORTED', 'COMPLETED'] as const;
+        for (const to of stages) {
+          const checkpointId = `reporting:${incidentId}:${to}`;
+          const timestamp = new Date().toISOString();
+          const event = { runId: log.runId, incidentId, workflowRunId, checkpointId, timestamp,
+            kind: 'reporting.transition', details: { from, to, outcome: passport.outcomeStage, mode: passport.mode } };
+          database.updateIncidentStage(incidentId, to);
+          completed.add(from);
+          database.saveIncidentCheckpoint({ incidentId, workflowRunId, checkpointId, createdAtUtc: timestamp,
+            checkpoint: event.details, currentStage: to, completedStages: [...completed], attempt });
+          database.recordIncidentEvent(event);
+          events.push(event);
+          if (to === 'REPORTED') from = to;
+        }
+      }
+    });
+    for (const event of events) log.writeEvent(event);
+  }
+}
