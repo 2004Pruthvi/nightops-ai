@@ -1,0 +1,24 @@
+{
+  "runId": "6a6eff21-5379-421a-aa54-8021036627b6",
+  "mode": "SHIFT",
+  "startedAtUtc": "2026-12-18T11:56:53.854Z",
+  "endedAtUtc": "2026-12-18T18:56:53.873Z",
+  "headline": "Good morning, Pruthvi. Here is what happened while you were asleep.",
+  "durationMs": 25200019,
+  "counts": {
+    "totalIncidents": 0,
+    "fixedIncidents": 0,
+    "unresolvedIncidents": 0,
+    "inProgressIncidents": 0,
+    "readyPullRequests": 0,
+    "recoveryEvents": 0
+  },
+  "fixedIncidents": [],
+  "unresolvedIncidents": [],
+  "inProgressIncidents": [],
+  "qualityGates": [],
+  "recoveryEvents": [],
+  "readyPullRequests": [],
+  "nextRecommendedActions": [],
+  "generatedAtUtc": "2026-12-18T18:56:53.874Z"
+}

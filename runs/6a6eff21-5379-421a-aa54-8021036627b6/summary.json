@@ -1,0 +1,91 @@
+{
+  "runId": "6a6eff21-5379-421a-aa54-8021036627b6",
+  "mode": "SHIFT",
+  "status": "COMPLETED",
+  "startedAtUtc": "2026-12-18T11:56:53.854Z",
+  "endedAtUtc": "2026-12-18T18:56:53.873Z",
+  "targetDurationMinutes": 420,
+  "pollIntervalSeconds": 600,
+  "lastPollAtUtc": "2026-12-18T18:50:31.191Z",
+  "pollCount": 42,
+  "idlePollCount": 42,
+  "activePollCount": 0,
+  "regressionChecks": [
+    {
+      "timestamp": "2026-12-18T12:48:15.112Z",
+      "durationMs": 53506,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 180,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "timestamp": "2026-12-18T13:48:30.277Z",
+      "durationMs": 41964,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 180,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "timestamp": "2026-12-18T14:49:15.806Z",
+      "durationMs": 54691,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 180,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "timestamp": "2026-12-18T15:50:53.112Z",
+      "durationMs": 121664,
+      "exitCode": 1,
+      "timedOut": true,
+      "counts": null
+    },
+    {
+      "timestamp": "2026-12-18T16:51:30.271Z",
+      "durationMs": 120987,
+      "exitCode": 1,
+      "timedOut": true,
+      "counts": null
+    },
+    {
+      "timestamp": "2026-12-18T17:51:39.221Z",
+      "durationMs": 98456,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 180,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "timestamp": "2026-12-18T18:51:59.906Z",
+      "durationMs": 88690,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 180,
+        "failed": 0,
+        "skipped": 0
+      }
+    }
+  ],
+  "counts": {
+    "incidentsTotal": 0,
+    "repairsVerified": 0,
+    "recoveryEvents": 0,
+    "agentActions": 0
+  },
+  "incidents": []
+}
