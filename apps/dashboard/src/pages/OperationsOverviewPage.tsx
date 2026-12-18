@@ -11,7 +11,7 @@ function ActivityFeed({ events }: Readonly<{ events: RunEventRecord[] }>) {
   useEffect(() => { if (!paused && log.current) log.current.scrollTop = log.current.scrollHeight; }, [events, paused]);
   return <Panel title="Live Activity Feed"><button className="button" type="button" aria-pressed={paused}
     onClick={() => { setPaused(!paused); }}>Pause auto-scroll</button>
-    {events.length ? <ul className="event-log" aria-live="off" ref={log} aria-label="Recorded events" tabIndex={0}>
+    {events.length ? <ul className="event-log" aria-live="off" ref={log} aria-label="Recorded events">
       {events.map((event, index) => <li key={`${event.timestamp}:${event.kind}:${String(index)}`}>
         <time dateTime={event.timestamp}>{time(event.timestamp)}</time> <strong>{event.agent ?? 'Shift'}</strong>{' '}
         <span>{event.stage ?? '—'} · {event.action ?? event.kind}{event.result ? ` · ${event.result}` : ''}</span>

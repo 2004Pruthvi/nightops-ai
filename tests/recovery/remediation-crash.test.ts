@@ -1,22 +1,16 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { scriptedModel } from '@future-agi/omega-core/testing';
 import { NightOpsDatabase, openOmegaWorkflowStores } from '@nightops/persistence';
 import { RecoveryEventSchema, RunEventRecordSchema } from '@nightops/shared';
 import { NightOpsRecoveryCoordinator, NightOpsTriageCoordinator } from '@nightops/workflows';
 import { expect, it } from 'vitest';
+import { terminateCrashChild, watchChildClose } from './crash-process.js';
 import { crashPoints, git, makeRepository, makeScripts, openMockApis, optionsFor } from './remediation-fixture.js';
-
-async function killTree(child: ChildProcess): Promise<void> {
-  if (!child.pid) throw new Error('Child PID missing');
-  if (process.platform === 'win32') await promisify(execFile)('taskkill', ['/F', '/T', '/PID', String(child.pid)]);
-  else process.kill(-child.pid, 'SIGKILL');
-}
 
 const windows = process.platform === 'win32';
 const callsIn = (path: string) => readFileSync(path, 'utf8').trimEnd().split('\n').length;
@@ -34,9 +28,7 @@ it.each(crashPoints)('recovers from real process termination at %s', async (poin
       let stderr = '';
       child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
       child.stdout.resume();
-      const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
-        child.once('close', (code, signal) => { resolve({ code, signal }); });
-      });
+      const closed = watchChildClose(child);
       child.once('error', (error) => { stderr += error.message; });
       try {
         const deadline = performance.now() + 50_000;
@@ -46,13 +38,11 @@ it.each(crashPoints)('recovers from real process termination at %s', async (poin
           }
           await delay(25);
         }
-        await killTree(child);
-        const { code, signal } = await closed;
+        const { code, signal } = await terminateCrashChild(child, closed, !windows);
         if (windows) expect(code).not.toBe(0);
         else expect(signal).toBe('SIGKILL');
       } finally {
-        if (child.pid && child.exitCode === null && child.signalCode === null) await killTree(child);
-        await closed;
+        await terminateCrashChild(child, closed, !windows);
       }
       const path = join(root, 'test.sqlite');
       const db = new NightOpsDatabase(path);
@@ -132,5 +122,5 @@ it.each(crashPoints)('recovers from real process termination at %s', async (poin
         } finally { stores.close(); }
       } finally { db.close(); }
     } finally { await api.close(); }
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }); }
 }, 90_000);

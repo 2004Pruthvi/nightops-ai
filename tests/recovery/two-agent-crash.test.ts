@@ -1,21 +1,20 @@
-import { execFile, spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { scriptedModel } from '@future-agi/omega-core/testing';
 import { NightOpsDatabase, openOmegaWorkflowStores } from '@nightops/persistence';
 import { resumeInterruptedTriageRuns } from '@nightops/workflows';
 import { expect, it } from 'vitest';
+import { terminateCrashChild, watchChildClose } from './crash-process.js';
 import { escalation } from './triage-fixture.js';
 
 it('recovers from an OS kill after Sentinel without re-executing it', async () => {
   const root = mkdtempSync(join(tmpdir(), 'nightops-crash-'));
   const child = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./triage-child.ts', import.meta.url)), root],
     { stdio: ['ignore', 'pipe', 'pipe'] });
-  const closed = once(child, 'close');
+  const closed = watchChildClose(child);
   let stdout = '';
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
@@ -29,9 +28,9 @@ it('recovers from an OS kill after Sentinel without re-executing it', async () =
         if (stdout.includes('NIGHTOPS_READY_FOR_KILL')) { clearTimeout(timeout); resolve(); }
       });
     });
-    if (process.platform === 'win32') await promisify(execFile)('taskkill', ['/F', '/T', '/PID', String(child.pid)]);
-    else expect(child.kill('SIGKILL')).toBe(true);
-    await closed;
+    const { code, signal } = await terminateCrashChild(child, closed);
+    if (process.platform === 'win32') expect(code).not.toBe(0);
+    else expect(signal).toBe('SIGKILL');
     const path = join(root, 'test.sqlite');
     const database = new NightOpsDatabase(path);
     try {
@@ -56,8 +55,7 @@ it('recovers from an OS kill after Sentinel without re-executing it', async () =
       } finally { stores.close(); }
     } finally { database.close(); }
   } finally {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    await closed.catch(() => undefined);
-    rmSync(root, { recursive: true, force: true });
+    try { await terminateCrashChild(child, closed); }
+    finally { rmSync(root, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }); }
   }
 }, 60_000);

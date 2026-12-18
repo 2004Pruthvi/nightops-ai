@@ -181,7 +181,10 @@ describe('dashboard views', () => {
     await click(button('Sentinel'));
     expect(button('Sentinel').getAttribute('aria-pressed')).toBe('true');
     expect(body()).toContain('Detect failures and collect evidence.');
-    const log = select('.event-log');
+    const log = select('ul[aria-label="Recorded events"]');
+    expect(log.getAttribute('aria-live')).toBe('off');
+    expect(log.hasAttribute('tabindex')).toBe(false);
+    expect(select('main#main-content').tabIndex).toBe(-1);
     Object.defineProperty(log, 'scrollHeight', { value: 280 });
     await click(button('Pause auto-scroll'));
     expect(button('Pause auto-scroll').getAttribute('aria-pressed')).toBe('true');
@@ -232,7 +235,10 @@ describe('dashboard views', () => {
     expect(nav('/agents').getAttribute('aria-current')).toBe('page');
     expect(select('h1').textContent).toBe('Agent Control Room');
     expect(document.querySelectorAll('.agent-card')).toHaveLength(5);
-    expect(select('table').textContent).toContain('sentinel → investigator');
+    const handoffs = select('[role="region"]:has(table)');
+    expect(handoffs.getAttribute('aria-label')).toBe(handoffs.querySelector('caption')?.textContent);
+    expect(handoffs.hasAttribute('tabindex')).toBe(false);
+    expect(handoffs.textContent).toContain('sentinel → investigator');
     expect(body()).toContain('Recent run-log agent actions');
     await click(nav('/recovery'));
     expect(nav('/recovery').getAttribute('aria-current')).toBe('page');
@@ -268,6 +274,9 @@ describe('dashboard views', () => {
     await key(tab(0), 'ArrowRight');
     expect(document.activeElement).toBe(tab(1));
     expect(tab(1).getAttribute('aria-selected')).toBe('true');
+    expect(tab(1).tabIndex).toBe(0);
+    expect(select('[role="tabpanel"]:not([hidden])').tabIndex).toBe(0);
+    expect(select('pre[aria-label="Unified diff"]').hasAttribute('tabindex')).toBe(false);
     expect(textMatch('span', '+return').classList.contains('diff-add')).toBe(true);
     expect(textMatch('span', '-return').classList.contains('diff-remove')).toBe(true);
     expect(select('.diff-hunk').textContent).toContain('@@');

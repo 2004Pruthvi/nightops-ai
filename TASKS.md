@@ -19,8 +19,8 @@
 | Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[x]` Completed |
 | Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[~]` In Progress (Code Ready — Ready to Launch >=6h Run) |
 | Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[x]` Complete (`dist/site/`, 158 unit/int + 2 Playwright E2E) |
-| Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Antigravity Review | `[ ]` Next |
-| Phase 10 | README, Submission Checklist, Honest Feedback & 3-Min Demo Script | Antigravity + **Tirion** | `[ ]` Pending |
+| Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Antigravity Review | `[x]` Completed (`217` unit/int + `8` recovery + `2` E2E, `90.33%` stmts / `94.45%` lines) |
+| Phase 10 | README, Submission Checklist, Honest Feedback & 3-Min Demo Script | Antigravity + **Tirion** | `[ ]` Next |
 
 ---
 
@@ -88,9 +88,9 @@
 - [x] Verify Playwright end-to-end tests across all 5 dashboard views.
 
 ### Phase 9 — Comprehensive Testing, Coverage & SonarQube Remediation
-- [ ] Run full Vitest unit, integration, recovery, and Playwright E2E suites; verify >=85% core coverage without artificial exclusions.
-- [ ] Inspect SonarQube Cloud findings on `nightops-ai` and delegate fixes to Tirion (`/review` / `--prompt`).
-- [ ] Verify passing Quality Gate on `main` branch.
+- [x] Run full Vitest unit, integration, recovery, and Playwright E2E suites; verify >=85% core coverage without artificial exclusions (`24` files / `217` tests + `3/3` recovery + `2/2` E2E; `90.33%` statements / `94.45%` lines).
+- [x] Inspect SonarQube Cloud findings on `nightops-ai` and delegate fixes to Tirion (resolved 3 `typescript:S6845` code smells in `DiffViewer.tsx`, `ui.tsx`, and `OperationsOverviewPage.tsx`).
+- [x] Verify passing Quality Gate on `main` branch (`2004pruthvi_nightops-ai`).
 
 ### Phase 10 — Documentation, Demo Video & Final Submission
 - [ ] Finalize `README.md`, `docs/DEMO.md` (<=3-minute timed script), `docs/FEEDBACK.md` (honest observed behavior vs improvements for Tirion & Omega), and `docs/SUBMISSION.md`.

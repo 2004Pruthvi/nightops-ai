@@ -35,7 +35,7 @@ function countsFromLine(line: string): TestCounts | undefined {
   for (const [, count, name] of matches) {
     if (name === 'passed' || name === 'failed' || name === 'skipped') counts[name] = Number(count);
   }
-  return matches.length ? TestCountsSchema.parse(counts) : undefined;
+  return matches.length ? TestCountsSchema.safeParse(counts).data : undefined;
 }
 
 export function readTestCounts(output: string): TestCounts | undefined {

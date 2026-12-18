@@ -8,7 +8,11 @@ const log = createJsonLogger();
 try {
   const config = loadNightOpsConfig();
   const root = fileURLToPath(new URL('../../../', import.meta.url));
-  const server = buildServer({ dbPath: resolve(root, config.NIGHTOPS_DB_PATH), runsDir: resolve(root, 'runs'), reportsDir: resolve(root, 'reports') });
+  const server = buildServer({
+    dbPath: resolve(root, config.NIGHTOPS_DB_PATH),
+    runsDir: resolve(root, process.env.NIGHTOPS_RUNS_DIR?.trim() || 'runs'),
+    reportsDir: resolve(root, process.env.NIGHTOPS_REPORTS_DIR?.trim() || 'reports'),
+  });
   const address = await server.listen({ host: config.NIGHTOPS_API_HOST, port: config.NIGHTOPS_API_PORT });
   log('info', 'NightOps API listening', { address });
 } catch (error) {

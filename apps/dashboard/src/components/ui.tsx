@@ -28,7 +28,7 @@ export function LoadState({ error, loading }: Readonly<{ error: string | undefin
   return loading ? <p className="notice" role="status">Loading persisted evidence…</p> : null;
 }
 export function Table({ title, headings, children }: Readonly<{ title: string; headings: string[]; children: ReactNode }>) {
-  return <div className="table-scroll" role="region" aria-label={title} tabIndex={0}><table><caption>{title}</caption>
+  return <div className="table-scroll" role="region" aria-label={title}><table><caption>{title}</caption>
     <thead><tr>{headings.map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{children}</tbody>
   </table></div>;
 }

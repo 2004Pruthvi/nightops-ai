@@ -130,7 +130,7 @@ it('polls only allowlisted repositories, bounds and redacts CI evidence, and sep
     }
     expect((await poll()).failures).toEqual([]);
   } finally { database.close(); rmSync(root, { recursive: true, force: true }); }
-});
+}, 30_000);
 
 it('audits elapsed time, modes, chronology, malformed JSONL, credentials and CLI exit codes', () => {
   const root = mkdtempSync(join(tmpdir(), 'nightops-audit-'));

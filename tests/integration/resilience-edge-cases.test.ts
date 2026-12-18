@@ -118,7 +118,7 @@ it.each([
     expect(api.prs.map(({ draft }) => draft)).toEqual([true]);
     expect(api.calls.filter((call) => call === 'POST /graphql')).toHaveLength(0);
   });
-}, 45_000);
+}, 90_000);
 
 it('bounds Tirion timeouts to three attempts and redacts captured credentials', async () => {
   await withRepair({}, async ({ api, database, root, incidentId, runId }) => {

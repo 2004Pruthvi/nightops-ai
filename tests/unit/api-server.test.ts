@@ -1,8 +1,8 @@
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { defaultControlPath, NightOpsDatabase } from '@nightops/persistence';
 import { buildServer, type AgentsView, type IncidentDetails, type MorningReportView, type Overview, type RecoveryView } from '../../apps/api/src/index.js';
 import { seedDemo } from '../../apps/worker/src/demo.js';
@@ -36,6 +36,33 @@ beforeEach(() => {
   app = build(50);
 });
 afterEach(async () => { await app.close(); rmSync(root, { recursive: true, force: true }); });
+
+it.each([
+  { runs: undefined, reports: ' ', expectedRuns: 'runs', expectedReports: 'reports' },
+  { runs: '.nightops/preview/runs', reports: '.nightops/preview/reports', expectedRuns: '.nightops/preview/runs', expectedReports: '.nightops/preview/reports' },
+])('resolves API startup directories to $expectedRuns and $expectedReports', async ({ runs, reports, expectedRuns, expectedReports }) => {
+  const repoRoot = resolve(import.meta.dirname, '../..');
+  const previewDb = '.nightops/preview/nightops.sqlite';
+  const listen = vi.fn().mockResolvedValue('http://127.0.0.1:4310');
+  const createServer = vi.fn(() => ({ listen }));
+  vi.doMock('../../apps/api/src/index.js', () => ({ buildServer: createServer }));
+  vi.stubEnv('NIGHTOPS_DB_PATH', previewDb);
+  vi.stubEnv('NIGHTOPS_RUNS_DIR', runs);
+  vi.stubEnv('NIGHTOPS_REPORTS_DIR', reports);
+  vi.stubEnv('NIGHTOPS_API_HOST', '127.0.0.1');
+  vi.stubEnv('NIGHTOPS_API_PORT', '4310');
+  vi.resetModules();
+  try {
+    await import('../../apps/api/src/server.js');
+    expect(createServer).toHaveBeenCalledExactlyOnceWith({ dbPath: resolve(repoRoot, previewDb),
+      runsDir: resolve(repoRoot, expectedRuns), reportsDir: resolve(repoRoot, expectedReports) });
+    expect(listen).toHaveBeenCalledExactlyOnceWith({ host: '127.0.0.1', port: 4310 });
+  } finally {
+    vi.doUnmock('../../apps/api/src/index.js');
+    vi.resetModules();
+    vi.unstubAllEnvs();
+  }
+});
 
 it('reports an honest empty state without writing SQLite and sends security headers', async () => {
   const result = await app.inject('/api/overview');

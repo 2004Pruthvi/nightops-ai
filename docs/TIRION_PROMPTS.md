@@ -201,3 +201,12 @@ Executed via Tirion session `sess_4c0f096df3173ff4` (`--prompt` from `.tirion/pr
   - `apps/dashboard/src/`: `index.tsx`, `styles.css`, `api/{client,types,use-resource}.ts`, `components/{DiffViewer,LayoutShell,Passport,StatusBadge,ui}.tsx`, `pages/{OperationsOverviewPage,AgentControlRoomPage,IncidentExplorerPage,RecoveryTimelinePage,MorningReportPage}.tsx`
   - `packages/persistence/src/control-store.ts`, `apps/worker/src/demo.ts`, `playwright.config.ts`
   - Tests: `tests/unit/api-server.test.ts`, `tests/unit/dashboard.test.tsx`, `tests/unit/dashboard-fixture.ts`, `tests/e2e/dashboard.spec.ts`
+
+---
+
+## Phase 9 — SonarQube Remediation, Reliability Hardening & Core Coverage (Implemented via Tirion `sess_7d66cf65ce821e7d`)
+- **Prompt file:** `.tirion/prompts/phase-9.txt`
+- **Artifacts updated/added by Tirion:**
+  - SonarQube `typescript:S6845` remediation: `apps/dashboard/src/components/DiffViewer.tsx`, `apps/dashboard/src/components/ui.tsx`, `apps/dashboard/src/pages/OperationsOverviewPage.tsx`
+  - Isolated preview configuration & test parsing safety: `apps/api/src/server.ts` (`NIGHTOPS_RUNS_DIR` / `NIGHTOPS_REPORTS_DIR`), `.env.example`, `packages/integrations/src/sandbox-verifier.ts`
+  - Core edge-case & Windows crash-test hardening: `tests/unit/sandbox-verifier-tirion.test.ts` (23 tests), `tests/unit/workspace.test.ts` (28 tests), `tests/unit/apps.test.ts` (8 tests), `tests/unit/api-server.test.ts` (11 tests), `tests/recovery/crash-process.ts`, `tests/recovery/{remediation-crash,two-agent-crash}.test.ts`, `tests/integration/resilience-edge-cases.test.ts`, `tests/unit/scheduler-evidence.test.ts`
