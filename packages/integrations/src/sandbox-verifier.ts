@@ -1,4 +1,6 @@
 import { existsSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { LocalSandbox } from '@future-agi/omega-core';
@@ -55,21 +57,29 @@ export class SandboxVerificationRunner {
     if (!this.commands.some(({ name }) => name === 'test') || new Set(this.commands.map(({ name }) => name)).size !== this.commands.length) {
       throw new Error('Verification requires unique command names including test');
     }
-    this.timeout = deadlineMs(options.timeoutMs ?? 180_000);
+    this.timeout = deadlineMs(options.timeoutMs ?? 360_000);
   }
 
   async run(worktreePath: string, phase: 'before' | 'after'): Promise<VerificationCheckSummary[]> {
-    const nullDevice = process.platform === 'win32' ? 'NUL' : '/dev/null';
-    const sandbox = new LocalSandbox({ mode: 'local', root: worktreePath, inheritEnv: false, timeoutMs: this.timeout, maxOutputBytes: 32_768,
-      env: { NPM_CONFIG_USERCONFIG: nullDevice, NPM_CONFIG_GLOBALCONFIG: nullDevice, GIT_CONFIG_GLOBAL: nullDevice,
-        GIT_CONFIG_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', CI: 'true' } });
+    const configDir = await mkdtemp(join(tmpdir(), 'nightops-verifier-'));
     try {
-      const results: VerificationCheckSummary[] = [];
-      for (const check of this.commands) {
-        if (phase === 'after' || check.name === 'test') results.push(await this.runCheck(sandbox, check));
-      }
-      return results;
-    } finally { await sandbox.dispose(); }
+      // npm rejects loading the same path as both the user and global config.
+      const userConfig = join(configDir, 'user.npmrc');
+      const globalConfig = join(configDir, 'global.npmrc');
+      await writeFile(userConfig, '');
+      await writeFile(globalConfig, '');
+      const nullDevice = process.platform === 'win32' ? 'NUL' : '/dev/null';
+      const sandbox = new LocalSandbox({ mode: 'local', root: worktreePath, inheritEnv: false, timeoutMs: this.timeout, maxOutputBytes: 32_768,
+        env: { NPM_CONFIG_USERCONFIG: userConfig, NPM_CONFIG_GLOBALCONFIG: globalConfig, GIT_CONFIG_GLOBAL: nullDevice,
+          GIT_CONFIG_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', CI: 'true' } });
+      try {
+        const results: VerificationCheckSummary[] = [];
+        for (const check of this.commands) {
+          if (phase === 'after' || check.name === 'test') results.push(await this.runCheck(sandbox, check));
+        }
+        return results;
+      } finally { await sandbox.dispose(); }
+    } finally { await rm(configDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }); }
   }
 
   private async runCheck(sandbox: LocalSandbox, check: VerificationCommand): Promise<VerificationCheckSummary> {

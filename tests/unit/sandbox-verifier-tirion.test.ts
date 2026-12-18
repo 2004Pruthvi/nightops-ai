@@ -84,6 +84,15 @@ describe('SandboxVerificationRunner', { timeout: 20_000 }, () => {
     ]);
   });
 
+  it('runs a real npm script without loading duplicate npm configs', async () => {
+    const repository = join(import.meta.dirname, '../..');
+    const runner = new SandboxVerificationRunner({ commands: [{ name: 'test', command: 'npm', args: ['run', 'validate:run', '--', '--help'] }],
+      timeoutMs: 20_000 });
+    const results = await runner.run(repository, 'before');
+    expect(results).toMatchObject([{ name: 'test', exitCode: 0, timedOut: false }]);
+    expect(results[0]?.stdout).toContain('Usage: npm run validate:run -- --run <dir>');
+  }, 30_000);
+
   it('reports a timeout for a test process that never exits', async () => {
     const runner = new SandboxVerificationRunner({ commands: [check('test', neverExit)], timeoutMs: 500 });
     expect(await runner.run(root, 'before')).toMatchObject([{ name: 'test', timedOut: true }]);

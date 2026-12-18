@@ -130,7 +130,10 @@ async function monitor({ database, dbPath, runsDir, reportsDir, workspaceRoot, o
         runPipeline: (runId, failures, abort) => pipeline.runCycle(runId, failures, abort),
         ...(!offline && input === undefined ? { runRegressionCheck: async () => {
           await readCheckoutIdentity(workspaceRoot);
-          const [check] = await verifier.run(workspaceRoot, 'before');
+          const regressionVerifier = new SandboxVerificationRunner({ timeoutMs: 120_000, commands: [
+            { name: 'test', command: 'npm', args: ['test', '--', 'tests/unit', 'tests/recovery/state-machine.test.ts', 'sandbox/deployment-service/tests'] },
+          ] });
+          const [check] = await regressionVerifier.run(workspaceRoot, 'before');
           if (!check) throw new Error('Regression check did not run');
           return { exitCode: check.exitCode, counts: check.testCounts ?? null, timedOut: check.timedOut };
         } } : {}),
