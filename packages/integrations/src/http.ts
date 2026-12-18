@@ -46,6 +46,41 @@ export async function boundedBody(response: Response, maxBytes: number): Promise
   } finally { reader.releaseLock(); }
 }
 
+export async function boundedTailBody(response: Response, maxBytes: number, maxDownloadBytes = 2_000_000): Promise<{ text: string; truncated: boolean }> {
+  const reader = response.body?.getReader();
+  if (!reader) return { text: '', truncated: false };
+  // Keep one extra byte to tell whether the retained window starts on a line boundary.
+  const tail = Buffer.alloc(Math.min(maxBytes + 1, maxDownloadBytes));
+  let downloaded = 0;
+  try {
+    while (downloaded < maxDownloadBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const length = Math.min(value.length, maxDownloadBytes - downloaded);
+      const skip = Math.max(0, length - tail.length);
+      const start = (downloaded + skip) % tail.length;
+      const first = Math.min(length - skip, tail.length - start);
+      tail.set(value.subarray(skip, skip + first), start);
+      tail.set(value.subarray(skip + first, length));
+      downloaded += length;
+    }
+    // Do not read past the cap to check for EOF; treat a capped download as truncated.
+    const capped = downloaded === maxDownloadBytes;
+    if (capped) void reader.cancel().catch(() => undefined);
+    const offset = downloaded >= tail.length ? downloaded % tail.length : 0;
+    let bytes = offset ? Buffer.concat([tail.subarray(offset), tail.subarray(0, offset)])
+      : tail.subarray(0, Math.min(downloaded, tail.length));
+    const cropped = downloaded > maxBytes;
+    if (cropped) {
+      const newline = bytes.indexOf(0x0a);
+      bytes = bytes.subarray(newline < 0 ? bytes.length : newline + 1);
+    }
+    // The download cap can also split a credential on the last line.
+    if (capped) bytes = bytes.subarray(0, bytes.lastIndexOf(0x0a) + 1);
+    return { text: bytes.toString('utf8'), truncated: capped || cropped };
+  } finally { reader.releaseLock(); }
+}
+
 export function discardBody(response: Response): void {
   void response.body?.cancel().catch(() => undefined);
 }

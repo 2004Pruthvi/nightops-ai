@@ -108,7 +108,8 @@ it('polls only allowlisted repositories, bounds and redacts CI evidence, and sep
         head_sha: sha, html_url: 'https://github.com/org/ci/actions/runs/2', conclusion: 'failure', updated_at: '2026-01-01T00:00:00Z' }] }));
       if (path.endsWith('/runs')) return Promise.resolve(Response.json({ workflow_runs: [] }));
       if (path.endsWith('/jobs')) return Promise.resolve(Response.json({ jobs: [{ id: 3, name: 'test', status: 'completed', conclusion: 'failure' }] }));
-      if (path.endsWith('/logs')) return Promise.resolve(new Response('Assertion failed ghp_synthetic_token\n'));
+      if (path.endsWith('/logs')) return Promise.resolve(new Response(
+        `${'Setting up auth GITHUB_TOKEN\n'.repeat(1_000)}${'Compiling workspace\n'.repeat(500)}Assertion failed ghp_synthetic_token\n`));
       return Promise.resolve(Response.json({ issues: [{ key: 'issue', rule: 'rule', component: 'src', message: 'Maintenance', type: 'CODE_SMELL' },
         { key: 'security', rule: 'rule', component: 'src', message: 'Security', type: 'VULNERABILITY' }] }));
     };
@@ -118,8 +119,10 @@ it('polls only allowlisted repositories, bounds and redacts CI evidence, and sep
     const poll = () => discoverRepositoryFailures({ config, database, github, sonar, workspaceRoot: root, maxRunsPerRepo: 1 });
     const result = await poll();
     expect(result.failures.map(({ input }) => input.failureCategory)).toEqual(['CI_TEST_FAILURE', 'SONAR_ISSUE']);
-    expect(result.failures[0]?.input.evidence).toEqual(['Assertion failed [REDACTED]\n']);
-    expect(logs).toHaveBeenCalledWith('org/ci', 3, 16_384);
+    const evidence = result.failures[0]?.input.evidence[0] ?? '';
+    expect(evidence).toMatch(/^(?:Compiling workspace\n)+Assertion failed \[REDACTED\]\n$/);
+    expect(Buffer.byteLength(evidence)).toBeLessThanOrEqual(8_192);
+    expect(logs).toHaveBeenCalledWith('org/ci', 3, 8_192, { tail: true });
     expect(paths.filter((path) => path === '/api/issues/search')).toHaveLength(1);
     expect(result.pollErrors).toMatchObject([{ repository: 'org/limited', source: 'GitHub' }]);
     expect(result.pollErrors[0]?.error).toContain('rate limit');

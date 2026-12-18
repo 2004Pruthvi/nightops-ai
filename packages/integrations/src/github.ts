@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CommitShaSchema, GitHubFailedRunSchema, PullRequestResultSchema, RepairBranchSchema, redactLogValue,
   type GitHubFailedRun, type PullRequestResult } from '@nightops/shared';
-import { boundedBody, deadlineMs, discardBody, httpUrl, jsonBody, safeText, withDeadline } from './http.js';
+import { boundedBody, boundedTailBody, deadlineMs, discardBody, httpUrl, jsonBody, safeText, withDeadline } from './http.js';
 
 const repositoryName = /^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i;
 const id = z.int().positive();
@@ -124,9 +124,12 @@ export class GitHubClient {
     return this.redact(schema, await this.json(repo, url, schema)).check_runs;
   }
 
-  getJobLogs(repo: string, jobId: number, maxBytes = 32_768): Promise<{ text: string; truncated: boolean }> {
+  getJobLogs(repo: string, jobId: number, maxBytes = 32_768,
+    options?: { tail?: boolean; maxDownloadBytes?: number }): Promise<{ text: string; truncated: boolean }> {
     const url = this.url(repo, `actions/jobs/${String(id.parse(jobId))}/logs`);
     z.int().min(1).max(1_000_000).parse(maxBytes);
+    const { tail = false, maxDownloadBytes } = options ?? {};
+    if (tail && maxDownloadBytes !== undefined) z.int().positive().parse(maxDownloadBytes);
     return this.request(repo, url, async (response, signal) => {
       let target = url;
       for (let hops = 0; logRedirect.has(response.status); hops++) {
@@ -138,9 +141,9 @@ export class GitHubClient {
         response = await this.fetcher(target, { signal, redirect: 'manual' });
       }
       if (!response.ok) { discardBody(response); throw new Error(`GitHub job-log download HTTP ${String(response.status)}`); }
-      const log = await boundedBody(response, maxBytes);
-      // Drop an incomplete final line so we never emit a credential split at the byte cap.
-      const text = log.truncated ? log.text.slice(0, log.text.lastIndexOf('\n') + 1) : log.text;
+      const log = await (tail ? boundedTailBody(response, maxBytes, maxDownloadBytes) : boundedBody(response, maxBytes));
+      // Head mode drops its incomplete final line; tail mode already handles both cut boundaries.
+      const text = !tail && log.truncated ? log.text.slice(0, log.text.lastIndexOf('\n') + 1) : log.text;
       return { text: safeText(text, this.token), truncated: log.truncated };
     });
   }

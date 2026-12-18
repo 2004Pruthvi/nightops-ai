@@ -76,6 +76,47 @@ it('downloads job logs through redirects without forwarding credentials and drop
   ]);
 });
 
+it('keeps the byte-bounded log tail across chunks and redacts it after dropping the cut line', async () => {
+  const token = 'fixture-token';
+  const end = `FAIL café ${token}\n  at test.ts:12`;
+  const bytes = Buffer.from(`Setting up auth\ncredential=${token}\n${end}`);
+  const split = bytes.indexOf(0xc3) + 1; // Split the UTF-8 character across stream chunks.
+  const body = new ReadableStream<Uint8Array>({ start(controller) {
+    controller.enqueue(bytes.subarray(0, split));
+    controller.enqueue(bytes.subarray(split));
+    controller.close();
+  } });
+  const client = new GitHubClient({ allowedRepos: [repo], token, fetch: () => Promise.resolve(new Response(body)) });
+  await expect(client.getJobLogs(repo, 7, Buffer.byteLength(end) + 5, { tail: true }))
+    .resolves.toEqual({ text: 'FAIL café [REDACTED]\n  at test.ts:12', truncated: true });
+});
+
+it.each([
+  ['setup\nFAIL', 4, { text: 'FAIL', truncated: true }],
+  ['credential=fixture-token', 8, { text: '', truncated: true }],
+  ['FAIL', 4, { text: 'FAIL', truncated: false }],
+] as const)('respects log line boundaries in tail mode for %j', async (log, maxBytes, expected) => {
+  const client = new GitHubClient({ allowedRepos: [repo], fetch: () => Promise.resolve(new Response(log)) });
+  await expect(client.getJobLogs(repo, 7, maxBytes, { tail: true })).resolves.toEqual(expected);
+});
+
+it.each(['ghp_part', 'ghp_partial_credential\nFAIL outside cap\n'])('cancels a capped log download without exposing a cut credential (%j)', async (lastChunk) => {
+  const prefix = 'setup\nFirst failure\n';
+  const chunks = [prefix, lastChunk];
+  const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+    const chunk = chunks.shift();
+    if (chunk === undefined) controller.error(new Error('Read past download cap'));
+    else controller.enqueue(new TextEncoder().encode(chunk));
+  });
+  const cancel = vi.fn();
+  const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+  const client = new GitHubClient({ allowedRepos: [repo], fetch: () => Promise.resolve(new Response(body)) });
+  await expect(client.getJobLogs(repo, 7, 32, { tail: true, maxDownloadBytes: Buffer.byteLength(`${prefix}ghp_part`) }))
+    .resolves.toEqual({ text: prefix, truncated: true });
+  expect(pull).toHaveBeenCalledTimes(2);
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
 it('refuses an insecure job-log redirect and does not call the destination', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(null,
     { status: 302, headers: { location: 'http://logs.example.com/artifact' } }));

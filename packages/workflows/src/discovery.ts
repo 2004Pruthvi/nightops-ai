@@ -68,7 +68,7 @@ export async function discoverRepositoryFailures(options: DiscoveryOptions): Pro
             ...(failedAtUtc.success ? { failedAtUtc: failedAtUtc.data } : {}), evidence: [] };
           if ((admit && !admit({ input, workspaceRoot })) || database.findIncidentByDedupeKey(normalizeIncidentEvidence(input).dedupeKey)) continue;
           try {
-            const logs = await github.getJobLogs(repository, job.id, 16_384);
+            const logs = await github.getJobLogs(repository, job.id, 8_192, { tail: true });
             remember({ ...input, evidence: [clean(logs.text).slice(0, 16_384)] });
           } catch (error) { report(repository, 'GitHub', error); }
         }
