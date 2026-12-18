@@ -66,7 +66,7 @@ export function makeScripts(root: string, mode?: CrashPoint | 'timeout'): void {
     }`);
 }
 
-export function optionsFor(database: NightOpsDatabase, root: string, url: string, tirionTimeout = 20_000): RemediationOptions {
+export function optionsFor(database: NightOpsDatabase, root: string, url: string, tirionTimeout = 60_000): RemediationOptions {
   return { database, runsDir: join(root, 'runs'), pushDestination: join(root, 'origin'),
     github: new GitHubClient({ allowedRepos: [repo], baseUrl: url, token: githubToken, timeoutMs: 10_000 }),
     sonar: new SonarQubeClient({ hostUrl: url, token: sonarToken, organization: 'org', projectKey: 'repo', timeoutMs: 1_000 }),

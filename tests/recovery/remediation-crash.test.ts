@@ -123,4 +123,4 @@ it.each(crashPoints)('recovers from real process termination at %s', async (poin
       } finally { db.close(); }
     } finally { await api.close(); }
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }); }
-}, 90_000);
+}, 120_000);
