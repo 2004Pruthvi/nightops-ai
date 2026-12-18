@@ -23,7 +23,7 @@ const actions: Partial<Record<IncidentState, [AgentRun['agent'], string]>> = {
   PR_READY: ['quality-guardian', 'mark-simulated-pr-ready'],
 };
 
-const commit = (identity: string) => createHash('sha1').update(identity).digest('hex');
+const commit = (identity: string) => createHash('sha256').update(identity).digest('hex').slice(0, 40);
 
 function qualityReport(fixture: RepairFixture, attempt: number, prNumber: number, issues: SonarReport['issues']): SonarReport {
   const retry = !!issues?.length;
