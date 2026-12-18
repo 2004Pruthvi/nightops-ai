@@ -20,7 +20,7 @@
 | Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[~]` In Progress (Code Ready — Ready to Launch >=6h Run) |
 | Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[x]` Complete (`dist/site/`, 158 unit/int + 2 Playwright E2E) |
 | Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Antigravity Review | `[x]` Completed (`217` unit/int + `8` recovery + `2` E2E, `90.33%` stmts / `94.45%` lines) |
-| Phase 10 | README, Submission Checklist, Honest Feedback & 3-Min Demo Script | Antigravity + **Tirion** | `[ ]` Next |
+| Phase 10 | README, Submission Checklist, Honest Feedback & 3-Min Demo Script | Antigravity + **Tirion** | `[~]` Docs & Screenshots Ready (Pending Live >=6h Run & Video) |
 
 ---
 
@@ -93,7 +93,7 @@
 - [x] Verify passing Quality Gate on `main` branch (`2004pruthvi_nightops-ai`).
 
 ### Phase 10 — Documentation, Demo Video & Final Submission
-- [ ] Finalize `README.md`, `docs/DEMO.md` (<=3-minute timed script), `docs/FEEDBACK.md` (honest observed behavior vs improvements for Tirion & Omega), and `docs/SUBMISSION.md`.
-- [ ] Capture screenshots of working dashboard, SonarQube Quality Gate, and verified PR.
-- [ ] Draft optional LinkedIn & X posts (do NOT publish automatically).
-- [ ] Final judge clone-and-run clean verification.
+- [x] Finalize `README.md`, `docs/DEMO.md` (<=3-minute timed script), `docs/FEEDBACK.md` (honest observed behavior vs improvements for Tirion & Omega), and `docs/SUBMISSION.md`, plus update `docs/JUDGING.md`.
+- [~] Capture screenshots of working dashboard (`docs/screenshots/01..05.png` captured cleanly; SonarQube Quality Gate & verified PR screenshots pending after >=6h run).
+- [x] Draft optional LinkedIn & X posts in `docs/SUBMISSION.md` (do NOT publish automatically).
+- [x] Final judge clone-and-run clean verification (`npm ci`, `typecheck`, `lint`, `test:coverage`, `test:recovery`, `build`, `test:e2e`, `validate:run --help`, isolated `demo`).

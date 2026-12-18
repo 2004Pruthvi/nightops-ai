@@ -1,0 +1,328 @@
+# NightOps AI
+
+> **Your engineering team clocks out. NightOps clocks in.**
+
+[![Main CI](https://github.com/2004Pruthvi/nightops-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/2004Pruthvi/nightops-ai/actions/workflows/ci.yml)
+[![SonarQube Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=2004pruthvi_nightops-ai&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=2004pruthvi_nightops-ai&metric=coverage)](https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai)
+
+Built for the **WeMakeDevs NIGHT SHIFT Hackathon** (December 17–23, 2026), sponsored by **Sonar** and **Future AGI**.
+
+---
+
+## Problem Statement
+
+Nightly test failures, flaky TypeScript builds, and newly introduced SonarQube code smells routinely queue up overnight and stall teams every morning. Most developer AI tools fail in unattended overnight operation for three practical reasons:
+
+1. **No crash resilience:** Abrupt termination mid-run loses state or repeats external side effects (duplicate branches, duplicate commits, duplicate pull requests).
+2. **Unverified fixes:** Generated patches are rarely validated end-to-end against isolated builds, tests, and independent **SonarQube Quality Gates**.
+3. **Zero morning accountability:** Engineers wake up to raw terminal logs rather than traceable evidence explaining what broke, what changed, what passed, and what still needs human review.
+
+---
+
+## Solution
+
+**NightOps AI** is a crash-resilient, autonomous overnight SRE agent platform powered by **Future AGI Omega**, **Sonar Tirion**, and **SonarQube Cloud**. While your engineering team sleeps, a five-agent Omega workflow continuously monitors allowlisted GitHub repositories, investigates failed GitHub Actions runs and SonarQube issues, delegates bounded patches to **Tirion** inside isolated `git worktree` sandboxes, verifies patches against local tests and **SonarQube Quality Gates**, opens human-reviewable pull requests (never auto-merging), records **12-question Evidence Passports**, and compiles a **Morning Engineering Report** backed by SQLite checkpoints and an interactive **SRE Command Center**.
+
+---
+
+## Why This Matters to Engineering Teams
+
+- **Closed-loop quality verification:** Omega orchestrates discovery and reasoning, **Tirion** performs all automated source repairs, and **SonarQube Cloud** determines whether a patch actually meets the Quality Gate (`OK`) before a Draft PR is marked Ready for Review.
+- **Crash-safe overnight execution:** Checkpoints after every meaningful stage (`DETECTED` -> `INVESTIGATING` -> `INVESTIGATED` -> `REPAIR_PLANNED` -> `REPAIR_STARTED` -> `PATCH_CREATED` -> `TESTING` -> `TESTS_PASSED` -> `SONAR_PENDING` -> `SONAR_PASSED` -> `PR_READY` -> `REPORTED` -> `COMPLETED`) and external GitHub/Git reconciliation survive `SIGKILL` / `taskkill` restarts without duplicate PRs.
+- **Trust & least privilege:** Isolated credential-free test execution (`LocalSandbox`), protected path guardrails (`DiffGuard`), prompt-injection delimiters (`<untrusted_repository_data>`), fail-closed SonarQube gates, and zero automatic PR merges.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Triggers["Overnight Scheduler (7h default, 10m cadence)"]
+        SCH["Omega Durable Scheduler<br/>(node:sqlite + runs/<run-id>/)"]
+    end
+
+    subgraph Agents["5-Agent Omega Team (@future-agi/omega-core)"]
+        A1["1. SENTINEL<br/>Poll GH Actions & SonarQube<br/>Dedupe + Assign Incident ID"]
+        A2["2. INVESTIGATOR<br/>Analyze Logs + Git Diff<br/>Recall Omega Living Memory<br/>Classify & Plan Repair"]
+        A3["3. REPAIR ENGINEER<br/>Create Isolated Git Worktree<br/>Supervise Tirion CLI Subagent<br/>Validate Scoped Diff"]
+        A4["4. QUALITY GUARDIAN<br/>Sandboxed Typecheck/Lint/Test/Build<br/>Create Draft PR & Poll SonarQube<br/>Enforce Quality Gate (<=2 Retries)"]
+        A5["5. MORNING BRIEFING<br/>Build 12-Q Evidence Passports<br/>Render MD, JSON, HTML & Dashboard"]
+    end
+
+    subgraph External["External Systems (Least-Privilege Boundaries)"]
+        GH["GitHub REST & Actions API<br/>(Allowlisted Repos Only)"]
+        TIR["Tirion CLI<br/>(SubagentSupervisor + LocalSandbox)"]
+        SQ["SonarQube Cloud Web API<br/>(ce/task, project_status, issues)"]
+    end
+
+    subgraph Durability["Persistence & Recovery Plane"]
+        SQL["SQLite (nightops.sqlite via node:sqlite)<br/>WorkflowCheckpoints, ToolJournal,<br/>BrainMemory, Incidents, Passports"]
+        LOG["Append-Only Audit Logs<br/>runs/<run-id>/events.jsonl<br/>recovery.jsonl, summary.json"]
+    end
+
+    subgraph UI["SRE Command Center (apps/api + apps/dashboard)"]
+        API["Fastify REST + 10s SSE API<br/>(apps/api)"]
+        WEB["React + Vite + Tailwind UI<br/>(apps/dashboard)"]
+    end
+
+    SCH --> A1
+    A1 -->|Incident Envelope| A2
+    A2 -->|ELIGIBLE Plan| A3
+    A2 -->|Uncertain / Unsafe| ESC["ESCALATED (Human Review)"]
+    A3 -->|Proposed Patch + SHAs| A4
+    A4 -->|Tests/Sonar Fail & Retries < 2| A3
+    A4 -->|Retries Exhausted or Gate Blocked| ESC
+    A4 -->|Verified Draft PR -> Ready PR| A5
+    ESC --> A5
+
+    A1 <--> GH
+    A1 <--> SQ
+    A3 <--> TIR
+    A4 <--> GH
+    A4 <--> SQ
+
+    Agents <--> SQL
+    Agents --> LOG
+    SQL --> API
+    LOG --> API
+    API -->|SSE + REST| WEB
+```
+
+### Agent Responsibilities
+
+| # | Agent | Role & Key Guardrails | Primary Modules |
+|---|---|---|---|
+| 1 | **Sentinel** | Polls allowlisted GitHub Actions & SonarQube Cloud issues, deduplicates via deterministic SHA-256 fingerprints, assigns severity, redacts evidence, and prevents duplicate incidents. | [packages/agents/src/index.ts](packages/agents/src/index.ts), [packages/workflows/src/discovery.ts](packages/workflows/src/discovery.ts) |
+| 2 | **Investigator** | Reads confined workspace files & `git diff`, queries Omega Living Memory (`SqliteBrainMemoryBackend`), scores root-cause confidence, and escalates ambiguous/protected failures. | [packages/agents/src/index.ts](packages/agents/src/index.ts), [packages/agents/src/workspace.ts](packages/agents/src/workspace.ts), [packages/agents/src/assessment.ts](packages/agents/src/assessment.ts) |
+| 3 | **Repair Engineer** | Provisions an isolated `git worktree` + `nightops/fix-*` branch, wraps repo evidence in `<untrusted_repository_data>` delimiters, runs headless **Tirion**, and enforces `DiffGuard`. | [packages/agents/src/remediation.ts](packages/agents/src/remediation.ts), [packages/integrations/src/git-worktree.ts](packages/integrations/src/git-worktree.ts), [packages/integrations/src/tirion-runner.ts](packages/integrations/src/tirion-runner.ts) |
+| 4 | **Quality Guardian** | Runs `typecheck`, `lint`, `test`, and `build` in credential-stripped `LocalSandbox`, opens idempotent Draft PRs, polls real SonarQube PR Quality Gates, retries up to 2x, and promotes verified PRs to Ready (never merges). | [packages/agents/src/remediation.ts](packages/agents/src/remediation.ts), [packages/integrations/src/sandbox-verifier.ts](packages/integrations/src/sandbox-verifier.ts), [packages/integrations/src/sonarqube.ts](packages/integrations/src/sonarqube.ts), [packages/integrations/src/github.ts](packages/integrations/src/github.ts) |
+| 5 | **Morning Briefing** | Compiles 12-question **Evidence Passports**, persists new lessons into Omega memory, renders Markdown/JSON/HTML Morning Reports, and surfaces shift/recovery timelines. | [packages/agents/src/morning-briefing.ts](packages/agents/src/morning-briefing.ts), [packages/agents/src/evidence-passport.ts](packages/agents/src/evidence-passport.ts), [packages/reporting/src/render.ts](packages/reporting/src/render.ts) |
+
+---
+
+## Integrations
+
+### Future AGI Omega (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory` `1.4.2`)
+
+- **Agents & Typed Handoffs:** `agent`, `tool`, `defineWorkflow`, and `AgentWorkflowRunner` execute the structured five-agent Zod contract chain with `secretsCheck` guardrails across input/output/tool calls.
+- **Durable Checkpoints & Scheduling:** `SqliteWorkflowRunStore`, `SqliteOmegaDurableTaskJournalStore`, `SqliteDurableRunStore`, `DurableRunController`, `DurableRunDueTaskScheduler`, and synchronous `workflow.checkpointed` listeners persist every transition to `nightops.sqlite` (via Node 22+ `node:sqlite`).
+- **Living Memory:** `NightOpsLessonMemory` ([memory-store.ts](packages/persistence/src/memory-store.ts)) wraps `SqliteBrainMemoryBackend` with mode-isolated (`SHIFT` vs `DEMO`) lesson storage and case-insensitive tag associations.
+- **Sandboxed Subagents:** `SubagentSupervisor`, `CommandSubagentRunner`, `FileSubagentSessionStore`, and `LocalSandbox` isolate both Tirion repairs and untrusted verification runs.
+
+### Sonar Tirion & SonarQube Cloud
+
+- **Built with Tirion:** All substantive application modules, remediation flows, tests, and the React dashboard were implemented and iteratively fixed via headless **Tirion CLI** (`tirion.exe`, `chatgpt` / `openai_codex` session logs tracked in [docs/TIRION_PROMPTS.md](docs/TIRION_PROMPTS.md)).
+- **Runtime Code Repair:** At runtime, Omega delegates every automated fix to Tirion inside an isolated `git worktree` via `TirionRepairRunner`, stripping NightOps' `GITHUB_TOKEN`, `SONAR_TOKEN`, and Omega LLM keys (`inheritEnv: false`).
+- **SonarQube Cloud Gating (`2004pruthvi_nightops-ai`):** Main-branch CI runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) + `SonarSource/sonarqube-scan-action@v7`. `Quality Guardian` queries `api/ce/task`, `api/qualitygates/project_status`, and `api/issues/search`, enforcing fail-closed behavior (`PENDING`, `WARN`, `ERROR`, `NONE`, `UNAVAILABLE` never convert to `OK`).
+- **Vortex Note:** SonarCloud's Free organization plan for `2004pruthvi` has Tirion Vortex disabled (`phase: "disabled"` in `tirion vortex status --json`), so SonarQube Cloud REST Web API + CI scanning serve as the verification authority (documented in [DECISIONS.md](DECISIONS.md)).
+
+---
+
+## Repository Structure
+
+```text
+nightops-ai/
+  apps/
+    api/                   # Fastify REST + 10s SSE API + built SPA static server
+    dashboard/             # 5-page industrial dark SRE Command Center (React 19 + Vite + Tailwind v4)
+    worker/                # CLI entrypoint (shift:start, shift:status, shift:resume, demo)
+  packages/
+    agents/                # 5 Omega agents, workspace safety guard, Evidence Passport builder
+    integrations/          # GitHub REST/GraphQL, SonarQube Cloud, worktrees, DiffGuard, Tirion & Sandbox runners
+    persistence/           # SQLite schema, WAL database, Omega stores, RunLogWriter, ControlStore
+    reporting/             # Morning Report composer, MD/JSON/HTML renderers, >=6h run-evidence validator
+    shared/                # Strict Zod configs/schemas, state machine, prompt delimiters, secret redaction
+    workflows/             # Durable workflows, startup reconciliation, discovery, 7h scheduler
+  sandbox/
+    deployment-service/    # Target TypeScript service + controlled Scenarios 1–4 fixtures
+  scripts/
+    validate-run-evidence.ts
+  tests/
+    unit/                  # Agent, integration client, API/SSE, React jsdom, workspace & scheduler tests
+    integration/           # Triage, closed-loop repair, 5-agent pipeline & resilience edge-case tests
+    recovery/              # Real OS SIGKILL / taskkill crash recovery across all workflow boundaries
+    e2e/                   # Headless Chromium Playwright E2E tests across all 5 dashboard views
+  docs/
+    ARCHITECTURE.md
+    AGENTS.md
+    RECOVERY.md
+    SECURITY.md
+    JUDGING.md
+    DEMO.md
+    FEEDBACK.md
+    SUBMISSION.md
+    TIRION_PROMPTS.md
+    screenshots/
+  runs/                    # Timestamped overnight shift logs (populated on live >=6h shift execution)
+  reports/                 # Generated morning reports (.md, .json, .html)
+```
+
+---
+
+## Quickstart
+
+### Prerequisites
+
+- **Node.js `>= 22.18.0`** (uses built-in `node:sqlite`)
+- **npm `>= 10`**, **Git**
+- **Tirion CLI** (`tirion` authenticated for live repairs)
+- Local **Ollama** (`ollama pull qwen2.5-coder:3b`) OR an API key for Gemini / OpenAI / Anthropic / OpenRouter / Future AGI
+
+### 1. Clone, Install, and Build
+
+```powershell
+# Windows 11 PowerShell (or Linux/macOS bash)
+git clone https://github.com/2004Pruthvi/nightops-ai.git
+cd nightops-ai
+npm ci
+npm run build
+```
+
+### 2. Configure Environment (`.env`)
+
+```powershell
+# Windows 11 PowerShell
+Copy-Item .env.example .env
+```
+
+```bash
+# Linux / macOS
+cp .env.example .env
+```
+
+Edit `.env` (never commit `.env`):
+
+| Variable | Purpose | Default / Example |
+|---|---|---|
+| `NIGHTOPS_ALLOWED_REPOS` | Comma-separated allowlisted `owner/repo` targets | `2004Pruthvi/nightops-ai` |
+| `SONAR_ORG` / `SONAR_PROJECT_KEY` | SonarQube Cloud org & project key | `2004pruthvi` / `2004pruthvi_nightops-ai` |
+| `NIGHTOPS_OMEGA_MODEL` | Omega provider spec (`ollama:...`, `google:...`, `openai:...`, `anthropic:...`, `openrouter:...`, `futureagi:...`) | `ollama:qwen2.5-coder:3b` |
+| `OLLAMA_NUM_CTX` | Context window when using local Ollama (`4096` recommended on `<= 8 GB` RAM) | `4096` (or `32768` in `.env.example`) |
+| `NIGHTOPS_SHIFT_DURATION_MINUTES` | Target unattended duration in minutes | `420` (7 hours) |
+| `NIGHTOPS_POLL_INTERVAL_SECONDS` | Repository polling interval in seconds | `600` (10 minutes) |
+| `GITHUB_TOKEN` | Least-privilege fine-grained PAT (`Contents: RW`, `Pull requests: RW`, `Actions: RO`, `Checks: RO`) | *(required for live PRs/CI)* |
+| `SONAR_TOKEN` | SonarQube Cloud user token | *(required for live Sonar checks)* |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `AGENTCC_API_KEY` | Optional cloud LLM credentials (not needed for local Ollama) | *(empty by default)* |
+
+---
+
+## Running NightOps AI
+
+### Demo Mode (`DEMO`-Labeled Simulation)
+
+Generates explicitly labeled `DEMO` sample incidents (1 verified `PR_READY`, 1 `ESCALATED`, 1 simulated crash recovery) and Morning Reports without writing to overnight `runs/night-shift.log` evidence. We recommend isolating preview directories so repo `runs/` stays reserved for genuine overnight runs:
+
+**Windows 11 PowerShell:**
+
+```powershell
+New-Item -ItemType Directory -Force .nightops\preview | Out-Null
+npm run demo -- --workspace .nightops\preview --db .nightops\preview\nightops.sqlite --runs-dir .nightops\preview\runs --reports-dir .nightops\preview\reports
+$env:NIGHTOPS_DB_PATH=".nightops/preview/nightops.sqlite"
+$env:NIGHTOPS_RUNS_DIR=".nightops/preview/runs"
+$env:NIGHTOPS_REPORTS_DIR=".nightops/preview/reports"
+npm run start --workspace @nightops/api
+# Open http://127.0.0.1:4310
+```
+
+**Linux / macOS:**
+
+```bash
+mkdir -p .nightops/preview
+npm run demo -- --workspace .nightops/preview --db .nightops/preview/nightops.sqlite --runs-dir .nightops/preview/runs --reports-dir .nightops/preview/reports
+NIGHTOPS_DB_PATH=.nightops/preview/nightops.sqlite \
+NIGHTOPS_RUNS_DIR=.nightops/preview/runs \
+NIGHTOPS_REPORTS_DIR=.nightops/preview/reports \
+npm run start --workspace @nightops/api
+```
+
+### Six-Hour Unattended Shift (`SHIFT` Mode)
+
+```powershell
+# Quick single-cycle connectivity & regression smoke check
+npm run shift:start -- --once
+
+# Full 7-hour unattended overnight shift (Terminal 1)
+npm run shift:start
+
+# Live SRE Command Center Dashboard with 10-second SSE sync (Terminal 2)
+npm run start --workspace @nightops/api
+
+# Check persisted shift state & checkpoints anytime
+npm run shift:status
+
+# Validate genuine >= 6-hour run logs (rejects DEMO runs, checks monotonic UTC & redaction)
+npm run validate:run -- --run runs/<run-id>
+```
+
+### Crash Recovery & Automated Verification
+
+```powershell
+# Abruptly terminate Terminal 1 during an active shift, then resume without duplicating work:
+npm run shift:resume -- --continue
+
+# Run automated verification suites:
+npm run typecheck
+npm run lint
+npm run test:recovery      # Real OS SIGKILL / taskkill crash recovery across all workflow boundaries
+npm run test:coverage      # Full unit, integration, API/SSE & React jsdom suite (24 files / 217 tests)
+npm run test:e2e           # Headless Chromium Playwright E2E across all 5 dashboard views
+```
+
+---
+
+## Dashboard Screenshots (`DEMO MODE` Preview)
+
+All metrics in the SRE Command Center originate strictly from SQLite (`nightops.sqlite`), persisted `runs/<run-id>/` artifacts, and `reports/morning-report.json`. The screenshots below were captured in Chromium from a real `npm run demo` + Fastify API preview (labeled **`DEMO MODE`**):
+
+### 1. Operations Overview
+![Operations Overview showing shift KPIs, 5-agent workflow pipeline, Recharts stage chart, and live activity feed](docs/screenshots/01-operations-overview.png)
+
+### 2. Agent Control Room
+![Agent Control Room showing all 5 Omega agent cards and chronological handoffs](docs/screenshots/02-agent-control-room.png)
+
+### 3. Incident Explorer & 12-Question Evidence Passport
+![Incident Explorer filtering incidents and displaying the interactive 12-question Evidence Passport inspector](docs/screenshots/03-incident-explorer-passport.png)
+
+### 4. Recovery Timeline & Side-Effect Idempotency Journal
+![Recovery Timeline showing saved checkpoints, crash interruption, prevented duplicates, and idempotency journal](docs/screenshots/04-recovery-timeline.png)
+
+### 5. Morning Report ("Good morning, Pruthvi. Here is what happened while you were asleep.")
+![Morning Report dashboard view with export links and explicit DEMO MODE warning](docs/screenshots/05-morning-report.png)
+
+---
+
+## Security Boundaries & Trust Guarantees
+
+See [docs/SECURITY.md](docs/SECURITY.md) for full details:
+
+- **Allowlisted Repositories Only:** Unlisted repos fail closed (`SECURITY_REJECTED`).
+- **Branch & Merge Locks:** Code strictly enforces `^nightops/fix-[a-z0-9-]+-a[0-9]+$` branches, blocks pushes to `main`/`master`, and implements **zero auto-merge endpoints**.
+- **Credential-Free Child Execution:** Quality Guardian and Tirion run under `LocalSandbox({ inheritEnv: false })`; isolated empty `.npmrc` temp files prevent host config/token reads while parent `GITHUB_TOKEN`, `SONAR_TOKEN`, and LLM keys remain stripped.
+- **Prompt Injection & Blast-Radius Defense:** Untrusted logs/sources are fenced in `<untrusted_repository_data>` delimiters, editable paths reject `.github/**`, `.env*`, `sonar-project.properties`, lockfiles, and secret patterns, and `DiffGuard` blocks `@ts-ignore`, `eslint-disable`, `NOSONAR`, `.skip()`, and oversized diffs.
+- **Fail-Closed Verification:** Any missing, timed-out, `PENDING`, `WARN`, `ERROR`, or `UNAVAILABLE` SonarQube gate blocks PR promotion.
+
+---
+
+## Verification & Documentation Links
+
+- **GitHub Actions CI:** [`50269135297`](https://github.com/2004Pruthvi/nightops-ai/actions/runs/50269135297) (`success` on `main` commit `1dd7491`)
+- **SonarQube Cloud:** [`2004pruthvi_nightops-ai`](https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai) (`Quality Gate OK`, `0` bugs, `0` vulnerabilities, `0` code smells, `87.4%` coverage)
+- **Live Overnight Evidence:** Pending final `>= 6`-hour run commit under `runs/` and `reports/` (audited via `npm run validate:run`)
+- **Architecture & Rubric:** [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [AGENTS.md](docs/AGENTS.md) · [RECOVERY.md](docs/RECOVERY.md) · [SECURITY.md](docs/SECURITY.md) · [JUDGING.md](docs/JUDGING.md)
+- **Hackathon Deliverables:** [DEMO.md](docs/DEMO.md) · [FEEDBACK.md](docs/FEEDBACK.md) · [SUBMISSION.md](docs/SUBMISSION.md) · [TIRION_PROMPTS.md](docs/TIRION_PROMPTS.md)
+
+---
+
+## Known Limitations & Future Improvements
+
+- **SonarCloud Free Org Vortex Limitation:** Tirion's `vortex` integration requires org-level Vortex enablement not available on the current Free SonarCloud org plan, so live SonarQube verification is driven through SonarQube Cloud CI scans and REST Web API endpoints.
+- **Single-Host Local State:** Persistence (`nightops.sqlite` + `runs/`) and isolated `git worktree` sandboxes target a single developer host or container rather than multi-node distributed scheduling.
+- **Docker Optionality on Local Host:** `Dockerfile` and `docker-compose.yml` are provided for containerized deployments, while local Windows verification ran natively via stripped `LocalSandbox` processes because Docker Desktop is not installed on the development machine.
+- **Future Improvements:** Interactive Slack/Discord morning digest webhooks, Vortex interactive pre-patch verification once org-enabled, multi-repository worktree pooling, and signed webhook triggers alongside scheduled polling.
+
+---
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).
