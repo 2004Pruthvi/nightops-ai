@@ -10,17 +10,17 @@
 
 | Phase | Name | Owner (Code / Docs) | Status |
 |---|---|---|---|
-| Phase 0 | Rules, Environment & Official Docs Verification | Antigravity | `[x]` Completed |
-| Phase 1 | Architecture, Backlog, Specs & First Tirion Prompt | Antigravity | `[x]` Completed |
-| Phase 2 | Project Scaffold, GitHub Repo & SonarQube Cloud + Sample App | **Tirion** (+ user auth) | `[x]` Completed |
+| Phase 0 | Rules, Environment & Official Docs Verification | Pruthvi | `[x]` Completed |
+| Phase 1 | Architecture, Backlog, Specs & First Tirion Prompt | Pruthvi | `[x]` Completed |
+| Phase 2 | Project Scaffold, GitHub Repo & SonarQube Cloud + Sample App | **Tirion** (+ repo auth) | `[x]` Completed |
 | Phase 3 | Minimal 2-Agent Omega Workflow + Durable Recovery Proof | **Tirion** | `[x]` Completed |
 | Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[x]` Completed |
 | Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[x]` Completed |
-| Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Antigravity QA | `[x]` Completed |
-| Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[~]` In Progress (Code Ready — Ready to Launch >=6h Run) |
+| Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Pruthvi QA | `[x]` Completed |
+| Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[~]` In Progress (Code Ready — Running `>= 6h` Shift) |
 | Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[x]` Complete (`dist/site/`, 158 unit/int + 2 Playwright E2E) |
-| Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Antigravity Review | `[x]` Completed (`217` unit/int + `8` recovery + `2` E2E, `90.33%` stmts / `94.45%` lines) |
-| Phase 10 | README, Submission Checklist, Honest Feedback & 3-Min Demo Script | Antigravity + **Tirion** | `[~]` Docs & Screenshots Ready (Pending Live >=6h Run & Video) |
+| Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Pruthvi Review | `[x]` Completed (`217` unit/int + `8` recovery + `2` E2E, `90.33%` stmts / `94.45%` lines) |
+| Phase 10 | README, Submission Checklist, Honest Feedback & 3-Min Demo Script | Pruthvi + **Tirion** | `[~]` Docs & Screenshots Ready (Pending Live >=6h Run & Video) |
 
 ---
 

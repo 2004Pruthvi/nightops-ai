@@ -32,7 +32,7 @@ This document separates **directly observed behavior** during NightOps AI develo
 
 ### Observed Friction & Subtle Edge Cases Encountered
 - **Windows `npm 11` Config Isolation Gotcha in `LocalSandbox`:** Passing `NPM_CONFIG_USERCONFIG: 'NUL'` and `NPM_CONFIG_GLOBALCONFIG: 'NUL'` inside `LocalSandbox({ inheritEnv: false })` caused npm 11 on Windows to crash in ~1s with `double-loading config "<cwd>\NUL" as "global", previously loaded as "user"`. Workaround: create two distinct 0-byte temp `.npmrc` files (`user.npmrc` and `global.npmrc`) per run.
-- **Case Sensitivity in Memory Tag Associations:** Stored tag lookups in `SqliteBrainMemoryBackend` needed an explicit case-normalized wrapper in [memory-store.ts](file:///C:/Users/pruth/.gemini/antigravity/scratch/nightops-ai/packages/persistence/src/memory-store.ts) so mixed-case CI failure tags match past lessons reliably (`assoc_edges` weight `2` verified).
+- **Case Sensitivity in Memory Tag Associations:** Stored tag lookups in `SqliteBrainMemoryBackend` needed an explicit case-normalized wrapper in [memory-store.ts](../packages/persistence/src/memory-store.ts) so mixed-case CI failure tags match past lessons reliably (`assoc_edges` weight `2` verified).
 - **Vitest `jsdom` + `node:sqlite` Client Bundling Trap:** When client UI tests (`// @vitest-environment jsdom`) imported shared test fixtures that transitively loaded `NightOpsDatabase` (`node:sqlite`), Vite's browser resolver rejected `node:sqlite` on clean checkouts prior to `tsc -b`. Resolved cleanly by separating pure TypeScript DTO fixtures (`dashboard-fixture.ts`) from SQLite integration tests (`api-server.test.ts`).
 
 ### Suggested Improvements for Future AGI

@@ -1,6 +1,6 @@
 # NightOps AI — Sequential Implementation Prompts for Tirion
 
-> **Compliance Rule:** Per WeMakeDevs NIGHT SHIFT rules, **Tirion** performs all substantive code generation, implementation, tests, dashboard UI, and SonarQube issue fixes. Antigravity acts as architect, planner, coordinator, and QA reviewer.
+> **Compliance Rule:** Per WeMakeDevs NIGHT SHIFT rules, **Tirion** performs all substantive code generation, implementation, tests, dashboard UI, and SonarQube issue fixes under Pruthvi's architecture and QA review.
 
 ---
 
@@ -11,13 +11,13 @@
 - **SonarQube Cloud Project Key:** `2004pruthvi_nightops-ai`
 - **SonarQube Plan Note:** Free plan (`main` + PR analysis + Web API enabled; Sonar Vortex is not provisioned on Free org `2004pruthvi`, so `Use Vortex` stays off and Quality Guardian enforces CI/Web API verification directly)
 - **Omega LLM Provider:** Local Ollama (`ollama:qwen2.5-coder:7b` via native Ollama provider, configurable via `NIGHTOPS_OMEGA_MODEL` to any cloud/local vendor)
-- **Tirion Execution Mode:** Mode A (Headless CLI coordinated by Antigravity)
+- **Tirion Execution Mode:** Mode A (Sequential headless `tirion.exe` CLI sessions)
 
 ---
 
 ## Phase 2 Prompt — Scaffold Monorepo, CI, Sonar Config & Sample Target Service
 
-Executed via `tirion.exe -C C:\Users\pruth\.gemini\antigravity\scratch\nightops-ai --mode build --access workspace --prompt-permission-mode allow-and-record --allow-network --format result-json --result-file .tirion/phase-2-result.json --timeout 900 --prompt @.tirion/prompts/phase-2.txt`:
+Executed via `tirion.exe -C . --mode build --access workspace --prompt-permission-mode allow-and-record --allow-network --format result-json --result-file .tirion/phase-2-result.json --timeout 900 --prompt @.tirion/prompts/phase-2.txt`:
 
 ```text
 Read TASKS.md, DECISIONS.md, docs/ARCHITECTURE.md, docs/AGENTS.md, docs/RECOVERY.md, docs/SECURITY.md, and docs/JUDGING.md completely before editing anything.
@@ -78,7 +78,7 @@ After writing all files:
 
 ## Phase 3 Prompt — Minimal 2-Agent Omega Workflow & Durable SQLite Recovery Proof
 
-Executed via `tirion.exe --cd C:\Users\pruth\.gemini\antigravity\scratch\nightops-ai --session-id nightops-phase3 --mode build --access auto --shell-sandbox off --prompt "@.tirion/prompts/phase-3.txt" --timeout 600 --format result-json --result-file .tirion/phase-3-result.json`:
+Executed via `tirion.exe --cd . --session-id nightops-phase3 --mode build --access auto --shell-sandbox off --prompt "@.tirion/prompts/phase-3.txt" --timeout 600 --format result-json --result-file .tirion/phase-3-result.json`:
 
 ```text
 Read DECISIONS.md, docs/ARCHITECTURE.md, docs/AGENTS.md, docs/RECOVERY.md, docs/SECURITY.md, packages/shared/src/*, and inspect the exact TypeScript definitions in node_modules/@future-agi/omega-core/dist/{index,framework,workflow,workflow-runs,sqlite,durable-task-journal-store,ollama-chat}.d.ts before writing code.
@@ -151,7 +151,7 @@ Confirm ALL FOUR exit 0 with zero errors or warnings. Do NOT run `npm install` o
 
 ## Phase 4 Prompt — Closed-Loop Integration: GitHub Actions + Tirion + SonarQube
 
-Executed via `tirion.exe --cd C:\Users\pruth\.gemini\antigravity\scratch\nightops-ai --session-id nightops-phase4 --mode build --access auto --shell-sandbox off --prompt "@.tirion/prompts/phase-4.txt" --timeout 900 --format result-json --result-file .tirion/phase-4-result.json` implementing:
+Executed via `tirion.exe --cd . --session-id nightops-phase4 --mode build --access auto --shell-sandbox off --prompt "@.tirion/prompts/phase-4.txt" --timeout 900 --format result-json --result-file .tirion/phase-4-result.json` implementing:
 - `packages/shared` remediation/PR/SonarQube schemas
 - `packages/persistence` incident remediation fields & SQLite additive migration
 - `packages/integrations` (`GitHubClient`, `SonarQubeClient`, `git-worktree.ts`, `DiffGuard`, `TirionRepairRunner` via Omega `SubagentSupervisor` + `CommandSubagentRunner` + `LocalSandbox`, `SandboxVerificationRunner`)
@@ -163,7 +163,7 @@ Executed via `tirion.exe --cd C:\Users\pruth\.gemini\antigravity\scratch\nightop
 
 ## Phase 5 Prompt — 5-Agent Team, Living Memory (`SqliteBrainMemoryBackend`), Evidence Passports & Morning Briefing
 
-Executed via `tirion.exe --cd C:\Users\pruth\.gemini\antigravity\scratch\nightops-ai --session-id nightops-phase5 --mode build --access auto --shell-sandbox off --prompt "@.tirion/prompts/phase-5.txt" --timeout 900 --format result-json --result-file .tirion/phase-5-result.json` implementing:
+Executed via `tirion.exe --cd . --session-id nightops-phase5 --mode build --access auto --shell-sandbox off --prompt "@.tirion/prompts/phase-5.txt" --timeout 900 --format result-json --result-file .tirion/phase-5-result.json` implementing:
 - SonarQube `MINOR` remediation (`Number.NaN` in `packages/integrations/src/github.ts:32`) + expanded GitHub client tests
 - `NightOpsLessonMemory` wrapping `@future-agi/omega-core`'s `SqliteBrainMemoryBackend` + `evidence_passports` DAO in `packages/persistence`
 - Investigator `memory_recall_similar_incidents` tool + 5th agent (`morning-briefing`) + 12-question `buildEvidencePassport` in `packages/agents`

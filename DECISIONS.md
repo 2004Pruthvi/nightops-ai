@@ -4,9 +4,9 @@ Every technical decision below is verified against the actual tools, OS environm
 
 ---
 
-## ADR-001: Role Separation Between Antigravity and Tirion (Hackathon Compliance)
+## ADR-001: Architecture-First Workflow with Sonar Tirion (Hackathon Compliance)
 - **Context:** WeMakeDevs Night Shift requires the project to be built using Sonar's coding agent **Tirion**, and Sonar judges 25 points on meaningful code written by Tirion, SonarQube discovery/remediation, and passing Quality Gates.
-- **Decision:** Antigravity serves strictly as Principal Architect, Planner, Coordinator, and QA Reviewer (`TASKS.md`, `DECISIONS.md`, `docs/*.md`, prompt design, test verification). **Tirion performs all substantive source code scaffolding, package implementation, test authoring, dashboard UI, and bug/SonarQube remediation**, executed either via Tirion headless CLI (`tirion --prompt`) or interactive Tirion sessions with `/config vortex` enabled.
+- **Decision:** Pruthvi acts as Principal Architect, Planner, and QA Reviewer (`TASKS.md`, `DECISIONS.md`, `docs/*.md`, prompt design, test verification), while **Tirion executes all substantive source code scaffolding, package implementation, test authoring, dashboard UI, and bug/SonarQube remediation** via headless CLI (`tirion --prompt`) and `/config` configuration.
 - **Consequences:** Genuine Tirion session trails, commit history, and Vortex/SonarQube issue remediation logs remain intact and auditable.
 
 ---
