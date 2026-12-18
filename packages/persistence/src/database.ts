@@ -18,7 +18,7 @@ const RemediationFieldsSchema = z.strictObject({
   prUrl: z.url().optional(), repairPatch: RepairPatchSchema.optional(), verificationVerdict: VerificationVerdictSchema.optional(),
 });
 export type RemediationFields = z.infer<typeof RemediationFieldsSchema>;
-const IncidentRecordSchema = SentinelIncidentSchema.extend({
+export const IncidentRecordSchema = SentinelIncidentSchema.extend({
   ...RemediationFieldsSchema.shape,
   runId: RunIdSchema,
   workflowRunId: text.min(1),

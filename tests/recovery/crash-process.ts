@@ -1,5 +1,8 @@
-import { execFile, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 interface ChildClose { code: number | null; signal: NodeJS.Signals | null }
@@ -91,4 +94,30 @@ export async function terminateCrashChild(child: ChildProcess, closed: Promise<C
   const result = await closeWithin(closed, 10_000);
   if (!result) throw new Error(`Test child PID ${String(pid)} did not close after termination`);
   return result;
+}
+
+export async function killAtReadyFile(entry: URL, root: string, stage: string): Promise<ChildClose> {
+  const ready = join(root, 'kill-ready');
+  rmSync(ready, { force: true });
+  const group = process.platform !== 'win32';
+  const child = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(entry), root],
+    { stdio: ['ignore', 'pipe', 'pipe'], detached: group, windowsHide: true });
+  const closed = watchChildClose(child);
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+  child.stdout.resume();
+  child.once('error', (error) => { stderr += error.message; });
+  try {
+    const deadline = performance.now() + 50_000;
+    while (!existsSync(ready)) {
+      if (child.exitCode !== null || child.signalCode !== null || !child.pid || performance.now() > deadline) {
+        throw new Error(`Child did not reach ${stage}: ${stderr}`);
+      }
+      await delay(25);
+    }
+    if (!child.pid || !isRunning(child, child.pid)) throw new Error(`Child exited before termination at ${stage}: ${stderr}`);
+    return await terminateCrashChild(child, closed, group);
+  } finally {
+    await terminateCrashChild(child, closed, group);
+  }
 }

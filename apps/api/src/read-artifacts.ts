@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { z } from 'zod';
 
@@ -15,6 +15,12 @@ export function existingArtifact(root: string, name: string, directory = false):
     const stat = statSync(path);
     return (directory ? stat.isDirectory() : stat.isFile()) ? path : undefined;
   } catch { return undefined; }
+}
+
+export function artifactNames(root: string, directory: boolean): string[] {
+  try {
+    return readdirSync(root, { withFileTypes: true }).filter((entry) => directory ? entry.isDirectory() : entry.isFile()).map(({ name }) => name);
+  } catch { return []; }
 }
 
 function parse<T>(text: string, schema: z.ZodType<T>): T | undefined {

@@ -1,31 +1,25 @@
-import type { AgentsView, ApprovalStatus, Connection, ControlAction, IncidentDetails, MorningReportView, Overview, RecoveryView } from './types.js';
+import { isAgents, isApproval, isControl, isDemo, isIncidents, isIntegrations, isOverview, isRecovery, isReplayBundle,
+  isReplayRuns, isReport } from './guards.js';
+import type { ApprovalStatus, Connection, ControlAction, DemoScenario, Overview } from './types.js';
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-function isOverview(value: unknown): value is Overview {
-  return record(value) && typeof value.hasData === 'boolean' && record(value.control) && typeof value.control.state === 'string' &&
-    (value.shift === null || record(value.shift) && typeof value.shift.runId === 'string') && record(value.kpis) &&
-    Array.isArray(value.recentEvents) && Array.isArray(value.stageDistribution) && Array.isArray(value.agentTopology);
-}
-const isAgents = (value: unknown): value is AgentsView => record(value) && Array.isArray(value.agents) && Array.isArray(value.handoffs);
-const isIncidents = (value: unknown): value is { incidents: IncidentDetails[] } => record(value) && Array.isArray(value.incidents);
-const isRecovery = (value: unknown): value is RecoveryView => record(value) && record(value.summary) && Array.isArray(value.recoveries) &&
-  Array.isArray(value.checkpoints) && Array.isArray(value.journal);
-const isReport = (value: unknown): value is MorningReportView => record(value) && typeof value.hasReport === 'boolean' &&
-  (value.report === null || record(value.report) && Array.isArray(value.report.fixedIncidents));
-
-async function get<T>(path: string, guard: (value: unknown) => value is T, signal: AbortSignal): Promise<T> {
-  const response = await globalThis.fetch(`/api/${path}`, { signal, cache: 'no-store' });
-  if (!response.ok) throw new Error('Could not load NightOps data. Try refreshing.');
+async function decode<T>(response: Response, guard: (value: unknown) => value is T): Promise<T> {
   const value: unknown = await response.json();
   if (!guard(value)) throw new Error('Unexpected NightOps response.');
   return value;
 }
-async function post(path: string, data: object): Promise<void> {
+
+async function get<T>(path: string, guard: (value: unknown) => value is T, signal: AbortSignal): Promise<T> {
+  const response = await globalThis.fetch(`/api/${path}`, { signal, cache: 'no-store' });
+  if (!response.ok) throw new Error('Could not load NightOps data. Try refreshing.');
+  return decode(response, guard);
+}
+async function post<T>(path: string, data: object, guard: (value: unknown) => value is T): Promise<T> {
   const response = await globalThis.fetch(`/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
   if (!response.ok) throw new Error(response.status === 409 ? 'Wait for a persisted Evidence Passport before reviewing this incident.' : 'Could not save the change. Try again.');
+  return decode(response, guard);
 }
+const approval = (prefix: string, id: string, status: ApprovalStatus, note: string) =>
+  post(`${prefix}incidents/${encodeURIComponent(id)}/approval`, { status, ...(note ? { note } : {}) }, isApproval);
 
 export const api = {
   overview: (signal: AbortSignal) => get('overview', isOverview, signal),
@@ -33,8 +27,22 @@ export const api = {
   incidents: (signal: AbortSignal) => get('incidents', isIncidents, signal),
   recovery: (signal: AbortSignal) => get('recovery', isRecovery, signal),
   report: (signal: AbortSignal) => get('morning-report', isReport, signal),
-  control: (action: ControlAction) => post('control', { action }),
-  approval: (id: string, status: ApprovalStatus, note: string) => post(`incidents/${encodeURIComponent(id)}/approval`, { status, ...(note ? { note } : {}) }),
+  integrations: (signal: AbortSignal) => get('integrations?probe=1', isIntegrations, signal),
+  getControl: (signal: AbortSignal) => get('control', isControl, signal),
+  control: (action: ControlAction) => post('control', { action }, isControl),
+  approval: (id: string, status: ApprovalStatus, note: string) => approval('', id, status, note),
+  replayRuns: (signal: AbortSignal) => get('replay/runs', isReplayRuns, signal),
+  replayRun: (runId: string, signal: AbortSignal) => get(`replay/runs/${encodeURIComponent(runId)}`, isReplayBundle, signal),
+  demoState: (signal: AbortSignal) => get('demo/state', isDemo, signal),
+  demoScenario: (scenario: DemoScenario) => post('demo/scenario', { scenario }, isDemo),
+  demoReset: () => post('demo/reset', {}, isDemo),
+  demoControl: (action: ControlAction) => post('demo/control', { action }, isControl),
+  demoApproval: (id: string, status: ApprovalStatus, note: string) => approval('demo/', id, status, note),
+  async logs(runId: string): Promise<Blob> {
+    const response = await globalThis.fetch(`/api/logs/export?${new URLSearchParams({ runId }).toString()}`, { cache: 'no-store' });
+    if (!response.ok) throw new Error('Sanitized logs are unavailable for this shift.');
+    return response.blob();
+  },
 };
 
 export function isSafeHttpsUrl(url: string | null | undefined): url is string {
@@ -55,6 +63,7 @@ export function subscribe(snapshot: (value: Overview) => void, status: (state: C
     source = stream;
     stream.addEventListener('snapshot', (event: MessageEvent<string>) => {
       try {
+        if (source !== stream) return;
         const value: unknown = JSON.parse(event.data);
         if (!isOverview(value)) { status('offline'); return; }
         delay = 1000;
@@ -62,8 +71,10 @@ export function subscribe(snapshot: (value: Overview) => void, status: (state: C
         status('live');
       } catch { status('offline'); }
     });
-    stream.addEventListener('unavailable', () => { status('offline'); });
+    stream.addEventListener('unavailable', () => { if (source === stream) status('offline'); });
     stream.onerror = () => {
+      if (source !== stream) return;
+      source = undefined;
       stream.close();
       status('reconnecting');
       retry = globalThis.setTimeout(connect, delay);
@@ -71,5 +82,5 @@ export function subscribe(snapshot: (value: Overview) => void, status: (state: C
     };
   }
   connect();
-  return () => { source?.close(); globalThis.clearTimeout(retry); };
+  return () => { source?.close(); source = undefined; globalThis.clearTimeout(retry); };
 }

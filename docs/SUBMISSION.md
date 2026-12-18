@@ -5,15 +5,17 @@
 
 ---
 
-## 1. Official Submission Checklist
+## 1. Submission Checklist
+
+Start with the [submission guide](HACKATHON_SUBMISSION.md) and [judging rubric](JUDGING.md). Use the [test matrix](TESTING.md) and [evidence audit](EVIDENCE.md) to check the exact artifacts you plan to submit.
 
 | # | Deliverable | Status | Link / Evidence Reference |
 |---|---|---|---|
 | 1 | **Public GitHub Repository** (created during Dec 17–23 window, Open Source `LICENSE`, `README.md`, zero secrets) | **Ready** | `https://github.com/2004Pruthvi/nightops-ai` (Initial commit `884ca68` on `2026-12-17`, Apache-2.0 [LICENSE](../LICENSE), [README.md](../README.md)) |
-| 2 | **SonarQube Cloud Project** (public dashboard, Quality Gate `OK` on `main`) | **Ready** | `https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai` (`OK`, `0` bugs, `0` vulnerabilities, `0` code smells, `87.4%` coverage) |
+| 2 | **SonarQube Cloud Project** | **Confirm on submission** | [Project dashboard](https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai). Verify the current main baseline and link the actual PR analysis for any claimed repair. |
 | 3 | **Built with Sonar Tirion + Runs on Future AGI Omega** | **Ready** | `packages/*`, `apps/*`, [docs/TIRION_PROMPTS.md](TIRION_PROMPTS.md), [docs/JUDGING.md](JUDGING.md) (`@future-agi/omega-core`, `omega-sdk`, `omega-memory` `1.4.2`) |
 | 4 | **Genuine >= 6-Hour Unattended Run Log (`runs/<run-id>/`)** | **Pending User Run** | Run `npm run shift:start` (`420` min target), validate via `npm run validate:run -- --run runs/<run-id>`, commit `runs/` + `reports/` before submitting |
-| 5 | **Real Crash Recovery Proof & Verified Ready PR** | **Pending User Live Shift** | Automated tests pass (`npm run test:recovery` 8/8); during live shift, perform `Ctrl+C`/`taskkill` + `npm run shift:resume -- --continue` and link real unmerged NightOps PR here |
+| 5 | **Real Crash Recovery Proof & Verified Ready PR** | **Pending User Live Shift** | See the [recovery suites](RECOVERY.md#4-automated-crash-recovery-test-scenarios-testsrecovery). For a live claim, link the recorded interruption, resumed checkpoint, and verified unmerged PR when available. |
 | 6 | **Dashboard & Evidence Screenshots** | **Demo Ready / Final Pending** | Demo preview screenshots captured in [docs/screenshots/](screenshots/); capture live `SHIFT` run screenshots + SonarQube Quality Gate + PR screenshot after overnight run |
 | 7 | **<= 3-Minute Demo Video** | **Pending Recording** | Record using exact timed storyboard in [docs/DEMO.md](DEMO.md) (`2:55` script + `5s` margin), paste URL here: `<INSERT_VIDEO_URL>` |
 | 8 | **Honest Tirion & Omega Feedback Form** | **Drafted** | Prepared in [docs/FEEDBACK.md](FEEDBACK.md) — add final live >=6h shift notes before submitting form |
@@ -42,8 +44,8 @@ Instead of blindly opening AI pull requests, 5 Future AGI Omega agents enforce a
 
 Hardest engineering lessons along the way:
 • Proving real OS crash recovery across taskkill/SIGKILL checkpoints — including catching a Windows process-tree race where grandchildren exited milliseconds before the worker parent
-• Keeping Quality Gate OK with 0 open bugs, 0 vulnerabilities, 0 code smells & 87.4% coverage on SonarQube Cloud (218 automated tests + Playwright E2E)
-• Validating an uninterrupted <INSERT_HOURS>-hour overnight shift on real UTC logs
+• Keeping local verification and the PR-specific SonarQube gate independent; see the linked CI and analysis for current results
+• Validating <INSERT_HOURS> hours of recorded overnight execution from UTC logs
 
 Repo: https://github.com/2004Pruthvi/nightops-ai
 SonarQube Cloud: https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai
@@ -66,7 +68,7 @@ Built NightOps AI for the @WeMakeDevs Night Shift Hackathon w/ Sonar & Future AG
 ```text
 Why most overnight agents break in production: crashes duplicate PRs or ship untested patches.
 
-NightOps persists SQLite checkpoints + idempotency keys, isolates Tirion in credential-free worktrees, never auto-merges, and passes 218 tests (0 open SonarCloud issues).
+NightOps persists SQLite checkpoints and idempotency keys, runs Tirion in a separate worktree with a stripped environment, and never auto-merges. See the linked checks for test and gate evidence.
 ```
 
 **Post 3/3 (Run Results + Links):**

@@ -17,8 +17,8 @@ export function Heading({ title, label, children }: Readonly<{ title: string; la
 export function Panel({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
   return <section className="panel"><h2>{title}</h2>{children}</section>;
 }
-export function Metrics({ values }: Readonly<{ values: readonly (readonly [string, ReactNode])[] }>) {
-  return <dl className="metrics">{values.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+export function Metrics({ values, className }: Readonly<{ values: readonly (readonly [string, ReactNode])[]; className?: string }>) {
+  return <dl className={className ? `metrics ${className}` : 'metrics'}>{values.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 export function SafeLink({ url, children }: Readonly<{ url: string | null | undefined; children: ReactNode }>) {
   return isSafeHttpsUrl(url) ? <a href={url} target="_blank" rel="noopener noreferrer">{children}</a> : null;

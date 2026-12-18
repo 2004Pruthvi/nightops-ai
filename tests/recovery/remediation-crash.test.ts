@@ -1,15 +1,12 @@
-import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 import { scriptedModel } from '@future-agi/omega-core/testing';
 import { NightOpsDatabase, openOmegaWorkflowStores } from '@nightops/persistence';
 import { RecoveryEventSchema, RunEventRecordSchema } from '@nightops/shared';
 import { NightOpsRecoveryCoordinator, NightOpsTriageCoordinator } from '@nightops/workflows';
 import { expect, it } from 'vitest';
-import { terminateCrashChild, watchChildClose } from './crash-process.js';
+import { killAtReadyFile } from './crash-process.js';
 import { crashPoints, git, makeRepository, makeScripts, openMockApis, optionsFor } from './remediation-fixture.js';
 
 const windows = process.platform === 'win32';
@@ -20,30 +17,12 @@ it.each(crashPoints)('recovers from real process termination at %s', async (poin
   try {
     const base = makeRepository(root);
     makeScripts(root, point);
-    const api = await openMockApis(root, point === 'draft' || point === 'ready' ? { hold: point } : {});
+    const api = await openMockApis(root, point === 'draft' || point === 'ready' ? { hold: point } : { pendingSonar: point === 'sonar' });
     try {
       writeFileSync(join(root, 'child.json'), JSON.stringify({ url: api.url, point }));
-      const child = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./remediation-child.ts', import.meta.url)), root],
-        { stdio: ['ignore', 'pipe', 'pipe'], detached: !windows, windowsHide: true });
-      let stderr = '';
-      child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
-      child.stdout.resume();
-      const closed = watchChildClose(child);
-      child.once('error', (error) => { stderr += error.message; });
-      try {
-        const deadline = performance.now() + 50_000;
-        while (!existsSync(join(root, 'kill-ready'))) {
-          if (child.exitCode !== null || child.signalCode !== null || !child.pid || performance.now() > deadline) {
-            throw new Error(`Child did not reach ${point}: ${stderr}`);
-          }
-          await delay(25);
-        }
-        const { code, signal } = await terminateCrashChild(child, closed, !windows);
-        if (windows) expect(code).not.toBe(0);
-        else expect(signal).toBe('SIGKILL');
-      } finally {
-        await terminateCrashChild(child, closed, !windows);
-      }
+      const { code, signal } = await killAtReadyFile(new URL('./remediation-child.ts', import.meta.url), root, point);
+      if (windows) expect(code).not.toBe(0);
+      else expect(signal).toBe('SIGKILL');
       const path = join(root, 'test.sqlite');
       const db = new NightOpsDatabase(path);
       try {
@@ -51,12 +30,14 @@ it.each(crashPoints)('recovers from real process termination at %s', async (poin
         const [interrupted] = db.listIncidents();
         if (!interrupted?.branchName) throw new Error('Missing interrupted branch');
         const { runId, incidentId, branchName } = interrupted;
-        const stage = point === 'ready' ? 'SONAR_PASSED' : point === 'draft' ? 'SONAR_PENDING' : point === 'verification' ? 'TESTING' : 'REPAIR_STARTED';
+        const stage = point === 'ready' ? 'SONAR_PASSED' : point === 'draft' || point === 'sonar' ? 'SONAR_PENDING' :
+          point === 'verification' ? 'TESTING' : 'REPAIR_STARTED';
         const operation = { commit: 'git_commit_patch', tirion: 'tirion_repair', draft: 'github_draft_pr', ready: 'github_pr_ready',
-          verification: 'sandbox_verification' }[point];
+          verification: 'sandbox_verification', sonar: 'github_draft_pr' }[point];
         const key = `${operation}:${incidentId}:a1`;
         expect(interrupted.currentStage).toBe(stage);
-        expect(db.listPendingSideEffects(incidentId)).toMatchObject([{ idempotencyKey: key, status: 'STARTED', outcome: null }]);
+        if (point === 'sonar') expect(db.listPendingSideEffects(incidentId)).toEqual([]);
+        else expect(db.listPendingSideEffects(incidentId)).toMatchObject([{ idempotencyKey: key, status: 'STARTED', outcome: null }]);
         const checkpoints = db.listIncidentCheckpoints(incidentId);
         expect(checkpoints.at(-1)?.currentStage).toBe(stage);
         expect(db.listRecoveryEvents(runId)).toEqual([]);
@@ -67,9 +48,22 @@ it.each(crashPoints)('recovers from real process termination at %s', async (poin
           expect(readFileSync(join(worktree, 'partial.tmp'), 'utf8')).toBe('crash debris');
           expect(readFileSync(join(worktree, 'value.txt'), 'utf8')).toBe('partial\n');
         } else expect(head).not.toBe(base);
-        expect(interrupted.prNumber).toBe(point === 'ready' ? 1 : undefined);
-        expect(api.prs).toHaveLength(point === 'draft' || point === 'ready' ? 1 : 0);
+        expect(interrupted.prNumber).toBe(point === 'ready' || point === 'sonar' ? 1 : undefined);
+        expect(api.prs).toHaveLength(point === 'draft' || point === 'ready' || point === 'sonar' ? 1 : 0);
         expect(callsIn(join(root, 'tirion.calls'))).toBe(1);
+        const sonarCalls = (calls: string[]) => calls.filter((call) => call.startsWith('GET /api/ce/component?'));
+        const apiBoundary = api.calls.length;
+        const savedEffects = db.listSideEffects();
+        if (point === 'sonar') {
+          expect(interrupted.verificationVerdict).toMatchObject({ prState: 'DRAFT', testsAfter: { passed: 1 } });
+          expect(interrupted.verificationVerdict?.sonarReport).toBeUndefined();
+          expect(api.prs).toMatchObject([{ number: 1, draft: true, head: { ref: branchName, sha: head } }]);
+          expect(db.getSideEffect(key)).toMatchObject({ status: 'SUCCEEDED', outcome: { number: 1, headSha: head } });
+          expect(sonarCalls(api.calls).length).toBeGreaterThanOrEqual(2);
+          expect(sonarCalls(api.calls).every((call) => call.includes('pullRequest=1'))).toBe(true);
+          expect(api.calls.some((call) => call.includes('/api/qualitygates/') || call === 'POST /graphql')).toBe(false);
+          api.finishSonarAnalysis();
+        }
         const stores = await openOmegaWorkflowStores(path);
         try {
           const options = optionsFor(db, root, api.url);
@@ -81,7 +75,8 @@ it.each(crashPoints)('recovers from real process termination at %s', async (poin
           expect(recovered).toHaveLength(1);
           expect(recovered[0]).toMatchObject({ incidentId, interruptedStage: stage, resumedStage: 'PR_READY',
             resumedFromCheckpointId: checkpoints.at(-1)?.checkpointId });
-          expect(recovered[0]?.reconciledEffects).toContain(key);
+          if (point === 'sonar') expect(recovered[0]?.reconciledEffects).toEqual([]);
+          else expect(recovered[0]?.reconciledEffects).toContain(key);
           for (const duplicate of ['sentinel', 'investigator', ...(point === 'tirion' ? [] : ['tirion']),
             ...(point === 'commit' ? ['git_commit_patch'] : point === 'ready' ? ['github_pr_ready'] :
               point === 'draft' ? [`github_create_pr:${branchName}`, `git_push:${branchName}`] : [])]) {
@@ -114,6 +109,18 @@ it.each(crashPoints)('recovers from real process termination at %s', async (poin
           expect(api.prs).toMatchObject([{ number: 1, draft: false, head: { ref: branchName, sha: final?.repairPatch?.afterCommitSha } }]);
           expect(api.calls.filter((call) => call === 'POST /repos/org/repo/pulls')).toHaveLength(1);
           expect(api.calls.filter((call) => call === 'POST /graphql')).toHaveLength(1);
+          if (point === 'sonar') {
+            const resumedCalls = api.calls.slice(apiBoundary);
+            expect(sonarCalls(resumedCalls)).toEqual(['GET /api/ce/component?organization=org&component=repo&pullRequest=1']);
+            expect(resumedCalls.filter((call) => call.includes('/api/qualitygates/'))).toEqual([
+              'GET /api/qualitygates/project_status?organization=org&analysisId=analysis-1',
+            ]);
+            expect(resumedCalls.indexOf('POST /graphql')).toBeGreaterThan(resumedCalls.findIndex((call) => call.includes('/api/qualitygates/')));
+            expect(final?.verificationVerdict?.sonarReport).toMatchObject({ status: 'OK', ceTaskId: 'ce-1', analysisId: 'analysis-1' });
+            expect(db.listSideEffects().slice(0, savedEffects.length)).toEqual(savedEffects);
+            expect(git(join(root, 'origin'), 'for-each-ref', '--format=%(refname:short)', 'refs/heads')).toBe(`main\n${branchName}`);
+            expect(git(join(root, 'origin'), 'rev-list', `${base}..${branchName}`)).toBe(head);
+          }
           if (point === 'draft' || point === 'ready') {
             const mutation = point === 'draft' ? 'POST /repos/org/repo/pulls' : 'POST /graphql';
             expect(api.calls.slice(api.calls.indexOf(mutation) + 1).some((call) => call.startsWith('GET /repos/org/repo/pulls?') && call.includes('head='))).toBe(true);

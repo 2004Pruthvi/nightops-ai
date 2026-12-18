@@ -1,60 +1,61 @@
-# NightOps AI — Demo Video Script & Recording Guide (2:55 Runtime)
+# NightOps AI — Demo and Judge Guide
 
-**Target Duration:** `2 minutes 55 seconds` (leaves a 5-second safety margin under the 3:00 limit).
-**Resolution:** `1920x1080` screen capture at 30/60 fps with crisp terminal font (`>= 14pt`) and the NightOps dashboard open at `http://127.0.0.1:4310`.
+Start the built dashboard with `npm run build` and `npm run start --workspace @nightops/api`; open `http://127.0.0.1:4310`. The built-in **Demo Sandbox** needs no worker or live provider credentials. For **Replay Shift**, prepare a recording in the API's configured runs directory first. An offline rehearsal can use the labeled `npm run demo` CLI recording (see the [README preview commands](../README.md#demo-mode-demo-labeled-simulation)). That recording is separate from the temporary dashboard sandbox and is not overnight proof.
 
----
+## 30-second elevator pitch
 
-## Pre-Recording Preparation
+> A failed build at midnight shouldn't become a morning investigation from scratch. NightOps monitors allowlisted repositories with five Omega agents, hands eligible changes to Tirion in a separate worktree, and requires independent local checks and a passing SonarQube PR gate before marking a draft ready. If the worker is interrupted, checkpoints and side-effect records let it resume without starting over. In the morning, the Evidence Passport explains what happened, and a human still decides whether to merge.
 
-1. Have **four browser tabs** pinned cleanly before pressing Record:
-   - Tab 1: NightOps AI — `Operations Overview` (`http://127.0.0.1:4310`)
-   - Tab 2: GitHub Repository (`2004Pruthvi/nightops-ai` — Actions failed run + verified NightOps PR)
-   - Tab 3: SonarQube Cloud (`2004pruthvi_nightops-ai` — Quality Gate `OK`, `0` issues + PR analysis check)
-   - Tab 4: NightOps AI — `Recovery Timeline` & `Morning Report` ready for navigation
-2. Have **two PowerShell terminals** side-by-side cleanly (`git log`, `runs/<run-id>/`, and a worker terminal ready to kill & resume with `npm run shift:resume -- --continue`, or replay verified `test:recovery` / live shift crash).
-3. Keep all credentials hidden — never display `.env` contents on screen.
+## 90-second quick demo
 
----
+| Time | Walkthrough |
+|---|---|
+| 0:00–0:15 | On **Operations Overview**, point out the evidence source. Click **Start Guided Demo**; it opens **Demo Sandbox** in **Full Suite**. Keep the simulated banner visible. |
+| 0:15–0:40 | Move through detection, investigation, and repair scenes. Show the cited **Root Cause**, then switch **Code Changes** from Unified to Split. Point out that these are fixture outputs. |
+| 0:40–1:05 | Show the **SonarQube** scene, then **Recovery Timeline** and the **Evidence Passport**. Explain the difference between a PR gate and the main baseline, and between a simulated recovery and an OS-kill test. |
+| 1:05–1:30 | Finish at **Morning Report**. Switch to **Replay Shift**, select the prepared recording, and scrub or jump to a recorded milestone. Show the original UTC clock and read-only banner. For a CLI demo recording, call it simulated replay. |
 
-## Timed Storyboard & Narration Script
+## Three-minute storyboard (2:55 target)
 
-### `0:00 – 0:15` (15s) — The Overnight Engineering Problem
-- **Visual:** Start on `Operations Overview` (`#080C10` command center) and flash a brief slide/terminal split showing a failing GitHub Actions CI run overnight.
-- **Narration:**
-  > "Engineers routinely push code at 6 PM, go to sleep, and wake up to broken CI pipelines and SonarQube code smells stalling morning standup. NightOps AI is an autonomous, crash-resilient overnight SRE team built with Future AGI Omega, Sonar Tirion, and SonarQube Cloud."
+| Time | Show | Say |
+|---|---|---|
+| 0:00–0:20 | Operations Overview, mode switcher, and **Start Guided Demo**. | “NightOps turns overnight CI failures into a reviewable handoff. This walkthrough uses the simulated sandbox.” |
+| 0:20–0:45 | Sentinel and Investigator scenes; **Root Cause** and its citations and confidence. | “Omega hands deduplicated evidence to the Investigator. Memory can inform an assessment, but it doesn't make the cause a verified fact.” |
+| 0:45–1:15 | **Code Changes** (Unified and Split), then **Verification**. | “Tirion proposes a bounded patch in a worktree. Quality Guardian runs its own checks. Missing counts are not shown as zero.” |
+| 1:15–1:40 | **SonarQube** and then **Evidence Passport**. | “Only the proposed change's gate can support promotion. Here are the twelve answers and their provenance; these values are simulated.” |
+| 1:40–2:05 | Incident **Recovery** tab, then **Recovery Timeline**. Compare with a recorded run or a short excerpt of the automated kill test if available. | “The records connect interruption, checkpoint, and reconciliation. Playback reads history; it doesn't restart a worker. The test uses a real process kill with controlled integrations.” |
+| 2:05–2:30 | **Replay Shift** scrubber, UTC timestamp and recoveries. If genuine live evidence is ready, show its validator output and matching PR link; otherwise stay on labeled recording and state what's missing. | “Original timestamps belong to the run, not the playback clock. A simulated or idle run doesn't prove a production repair.” |
+| 2:30–2:55 | **Morning Report**, priority tiers, exports, and the human review boundary. | “The report is the handoff: what changed, what still needs review, and why. Approval here is local; merging is still human.” |
 
-### `0:15 – 0:35` (20s) — Built with Tirion & Remediated via SonarQube Cloud
-- **Visual:** Show `git log --oneline` / `docs/TIRION_PROMPTS.md` highlighting Tirion sessions (`e352e66`, `96dc4a2`, `a01d80b`, `30b0079`), then switch to SonarQube Cloud showing historical fixes (e.g., `S2871`, `S6845`) and the green main Quality Gate (`OK`, `0` bugs/vulnerabilities/smells, `87.4%` coverage).
-- **Narration:**
-  > "The entire TypeScript platform was built and iteratively refined using Sonar's Tirion coding agent. When SonarQube Cloud caught real bugs and accessibility smells during development, Tirion remediated them cleanly—keeping main green with zero open issues."
+**Morning Report** and **Recovery Timeline** are top-level pages. **Recovery** is also an investigation tab. You can select **Verification** directly in the incident tab bar during the walkthrough.
 
-### `0:35 – 1:00` (25s) — GitHub Actions Failure + Omega Detection & Investigation
-- **Visual:** Show an actual failed GitHub Actions CI run on GitHub -> cut to `Operations Overview` and `Agent Control Room` / `Incident Explorer`, clicking into the detected incident's **12-question Evidence Passport** (`Overview 1–5`).
-- **Narration:**
-  > "During an unattended shift, our Omega-powered Sentinel polls allowlisted GitHub Actions and SonarQube findings, deduplicates incidents, and hands evidence to Investigator—which reads sandboxed files, queries Omega's persistent `SqliteBrainMemoryBackend`, identifies the root cause with line citations, and escalates unsafe issues automatically."
+## Twenty likely judge questions
 
-### `1:00 – 1:30` (30s) — Tirion Repair + Independent Quality Guardian Verification & SonarQube PR Gate
-- **Visual:** Show the `Diff & Verification (6–10)` tab on the Evidence Passport (unified diff, `before -> after` test counts passing in stripped `LocalSandbox`, SonarQube PR Quality Gate `OK`, and the Draft -> Ready PR without merge).
-- **Narration:**
-  > "For eligible fixes, Repair Engineer isolates a `git worktree` branch and delegates the smallest patch to headless Tirion—with zero GitHub or Sonar tokens in its sandbox. Quality Guardian then runs typecheck, lint, tests, and build independently, opens a Draft PR, and only marks it Ready when SonarQube Cloud confirms Quality Gate OK—never auto-merging."
+1. **What problem does this solve?** It turns unattended CI/SonarQube monitoring and repair attempts into an auditable morning handoff instead of undifferentiated logs.
+2. **Why five agents?** Sentinel detects, Investigator decides eligibility, Repair Engineer proposes, Quality Guardian verifies independently, and Morning Briefing reports and stores lessons. Each stage has a different evidence responsibility.
+3. **What does Omega actually run?** The workflow and runners orchestrate typed handoffs and durable checkpoints. The memory adapter uses Omega's SQLite brain-memory backend for reusable lessons. See [Agents](AGENTS.md) and [Architecture](ARCHITECTURE.md).
+4. **Where is Tirion used?** Repair Engineer invokes the Tirion CLI in the repair worktree via Omega's subagent runner. Its recorded session and resulting diff can appear in the Passport. Demo Sandbox uses fixtures instead.
+5. **Can it patch any repository or file?** No. Discovery uses a configured allowlist, and `DiffGuard` rejects disallowed paths, oversized diffs, and specified suppression patterns.
+6. **Is the sandbox a virtual machine?** No. The local sandbox strips inherited environment variables, and worktrees separate checkouts. OS-level isolation requires a separately configured boundary; see [limitations](SECURITY.md#guarantees--isolation-limitations).
+7. **How are logs and diffs handled safely?** Repository evidence is untrusted, redaction runs at persistence/API boundaries, and the dashboard renders excerpts and diffs as text. Redaction is not a reason to publish private data wholesale.
+8. **What qualifies a PR as Ready?** Required local checks and a passing PR-specific SonarQube gate. Promotion to Ready is not a merge.
+9. **Can a green main branch substitute for a missing PR analysis?** No. The optional integration probe's main baseline is labeled as baseline-only. An unavailable or failing PR gate does not authorize promotion.
+10. **Does it auto-merge after local approval?** No. **Human Review** records an approval, change request, or escalation in the active writable store. A human merges separately in GitHub.
+11. **What if there are no incidents?** Idle polls are a valid outcome. The dashboard reports the observed activity and displays `N/A` for success rates without a denominator.
+12. **What happens on crash after an external mutation?** On resume, the worker reconciles persisted side-effect receipts and external state, such as an existing draft PR, before repeating work.
+13. **Did you test a real OS kill?** The [recovery suites](RECOVERY.md#4-automated-crash-recovery-test-scenarios-testsrecovery) kill real child processes at controlled boundaries, including repeated interruption. The services used in these tests are controlled fixtures, not production.
+14. **Does briefing recover too?** A test kills after artifact publication, then resumes the closeout without duplicating the stored lesson or opening another PR. This recovery is logged at shift level.
+15. **What is the flagship Evidence Passport?** Twelve structured answers on the incident, repair, checks, recovery, and next decision. The verified count excludes AI assessments, missing evidence, simulations, and human decisions. See [Evidence](EVIDENCE.md).
+16. **What is different about the three modes?** Live reads the configured shift store and SSE; Replay projects a recorded run without writes; Demo Sandbox uses an isolated temporary fixture store.
+17. **Does Replay prove a run lasted six hours?** No. Replay follows original UTC records; use the independent validator on a genuine `SHIFT` artifact directory to substantiate duration and poll consistency.
+18. **What is the time-saved number in the report?** An estimate using verified repairs and a user-supplied minutes-per-repair assumption, not measured labor savings.
+19. **What can the reviewer take away?** The Passport offers copy, Markdown/JSON, and print; Morning Report offers executive-summary copy, Markdown/JSON/HTML, and browser print/PDF. Exports identify the displayed evidence source.
+20. **How can I reproduce or validate the claims?** Start with the [test matrix](TESTING.md), [run audit format](EVIDENCE.md#runsrun-id-audit-format), and [judging rubric map](JUDGING.md). Compare claimed live outcomes with the actual run, its PR, and the matching SonarQube analysis.
 
-### `1:30 – 2:05` (35s) — Abrupt Process Termination & Crash-Safe Checkpoint Recovery
-- **Visual:** In Terminal 1, abruptly kill the running worker (`Ctrl+C` / `taskkill`) mid-incident. Run `npm run shift:status`, then run `npm run shift:resume -- --continue`. Switch to **Page 4 — Recovery Timeline** in the dashboard showing the saved checkpoints, unexpected crash interruption marker, resumed stage, and **`Duplicate PR creation prevented`** chip + idempotency journal.
-- **Narration:**
-  > "Reliability matters most when a process crashes at 3 AM. Watch what happens when we abruptly kill the worker mid-workflow and restart with `shift:resume`. Using SQLite checkpoints, tool journals, and external GitHub reconciliation, Omega resumes from the exact saved stage without recreating branches or duplicate pull requests."
+## Demo-day checklist
 
-### `2:05 – 2:25` (20s) — Genuine 6+ Hour Overnight Log & Verified Pull Request
-- **Visual:** Run `npm run validate:run -- --run runs/<your-shift-run-id>` in terminal (showing monotonic UTC duration `>= 6.0` hours and clean validation), then briefly show the real verified Ready Pull Request on GitHub with passing checks.
-- **Narration:**
-  > "Over our genuine unattended 6-plus-hour run, NightOps wrote append-only UTC event logs audited by `validate:run`, tracked idle polling windows honestly, and left verified pull requests waiting safely for human review."
-
-### `2:25 – 2:50` (25s) — Morning Report & Human Sign-Off
-- **Visual:** Switch to **Page 5 — Morning Report** (`Good morning, Pruthvi. Here is what happened while you were asleep.`), scroll cleanly through *What We Fixed*, *What We Could Not Fix*, *What Needs Your Attention*, *Recovery Events*, and *Export Markdown / HTML*. Click back briefly to local Human Review approval button.
-- **Narration:**
-  > "At morning standup, engineers open one clear briefing showing what NightOps fixed, what it responsibly escalated, exact SonarQube gates, crash recoveries, and direct PR links—ready for fast human approval."
-
-### `2:50 – 2:55` (5s) — Closing Tagline
-- **Visual:** Full-screen `NightOps AI` top banner on `Operations Overview`.
-- **Narration:**
-  > "Your engineering team clocks out. NightOps clocks in."
+- Build and run the dashboard. Rehearse all eight Guided Demo scenes; check scenario selection and confirm the simulated banner stays visible.
+- Prepare one replayable recording and verify that its expected incident, report, and any recovery records are available. Keep a local backup capture in case integrations are unavailable.
+- If showing live proof, validate the exact `SHIFT` directory and confirm links to any real PR and its PR-specific analysis. Use only measured values from that run; say when evidence is pending or absent.
+- Run the [verification commands](TESTING.md), close credential-bearing tabs, and check screenshots, terminals, and exports for private material or machine-specific paths.
+- Check audio, capture framing, readable font size, and the 2:55 target. Review the [submission guide](HACKATHON_SUBMISSION.md) before posting.

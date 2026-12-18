@@ -36,6 +36,8 @@ export class NightOpsLessonMemory {
   async rememberIncidentLesson({ incidentId, repository, failureCategory, target, outcomeStage, rootCause, resolutionSummary,
     tags, mode = 'SHIFT' }: IncidentLesson): Promise<string> {
     const id = `lesson-${createHash('sha256').update(JSON.stringify([mode, clean(incidentId)])).digest('hex')}`;
+    // Omega inserts (rather than upserts) by ID. A resumed briefing can reuse a lesson already written before the crash.
+    if (await this.backend.reinforce(id)) return id;
     const itemTags = [...new Set([repository, failureCategory, target, ...tags].map(clean))];
     const item: MemoryBackendItem = {
       id, tags: itemTags, metadata: { mode },

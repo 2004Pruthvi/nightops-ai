@@ -15,7 +15,7 @@ export const repo = 'org/repo';
 export const file = 'value.txt';
 export const githubToken = 'fixture-github-secret-not-live';
 export const sonarToken = 'fixture-sonar-secret-not-live';
-export const crashPoints = ['commit', 'tirion', 'draft', 'ready', 'verification'] as const;
+export const crashPoints = ['commit', 'tirion', 'draft', 'ready', 'verification', 'sonar'] as const;
 export type CrashPoint = typeof crashPoints[number];
 
 export function git(cwd: string, ...args: string[]): string {
@@ -78,6 +78,7 @@ export function optionsFor(database: NightOpsDatabase, root: string, url: string
 
 interface MockOptions {
   hold?: 'draft' | 'ready';
+  pendingSonar?: boolean;
   loseDraftResponse?: boolean;
   promotionFailure?: { status: number; headers?: Record<string, string> };
   sonarHttp?: number;
@@ -97,6 +98,8 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 export async function openMockApis(root: string, options: MockOptions = {}) {
   const prs: Pr[] = [];
   const calls: string[] = [];
+  let pendingSonar = options.pendingSonar ?? false;
+  let pendingPolls = 0;
   const hold = (effect: MockOptions['hold']) => {
     if (!effect || options.hold !== effect) return false;
     writeFileSync(join(root, 'kill-ready'), 'ready');
@@ -136,6 +139,12 @@ export async function openMockApis(root: string, options: MockOptions = {}) {
       if (!pr) throw new Error('Missing PR selector');
       if (options.sonarHttp) { res.writeHead(options.sonarHttp).end(sonarToken); return; }
       if (options.gate === 'ABORT') { res.destroy(); return; }
+      if (pendingSonar) {
+        send({ current: { id: `ce-${String(pr.number)}`, status: 'IN_PROGRESS', revision: pr.head.sha }, queue: [] });
+        // The second poll proves that the child received and acted on a real pending response.
+        if (++pendingPolls === 2) writeFileSync(join(root, 'kill-ready'), 'ready');
+        return;
+      }
       send({ current: { id: `ce-${String(pr.number)}`, status: 'SUCCESS', analysisId: `analysis-${String(pr.number)}`, revision: pr.head.sha }, queue: [] });
     } else if (url.pathname === '/api/qualitygates/project_status' && url.searchParams.get('analysisId')?.startsWith('analysis-')) {
       send({ projectStatus: { status: options.gate === 'MALFORMED' ? 100 : options.gate ?? 'OK' } });
@@ -146,7 +155,8 @@ export async function openMockApis(root: string, options: MockOptions = {}) {
   await once(server.listen(0, '127.0.0.1'), 'listening');
   const addr = server.address();
   if (!addr || typeof addr === 'string') throw new Error('Mock server unavailable');
-  return { url: `http://127.0.0.1:${String(addr.port)}`, prs, calls, close: async () => {
+  return { url: `http://127.0.0.1:${String(addr.port)}`, prs, calls,
+    finishSonarAnalysis: () => { pendingSonar = false; }, close: async () => {
     server.closeAllConnections();
     await new Promise<void>((resolve) => { server.close(() => { resolve(); }); });
   } };

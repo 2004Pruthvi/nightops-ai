@@ -46,6 +46,13 @@ export const NightOpsConfigSchema = z.object({
 
 export type NightOpsConfig = z.infer<typeof NightOpsConfigSchema>;
 
+export function sonarRepository(config: NightOpsConfig): string | undefined {
+  const project = config.SONAR_PROJECT_KEY.toLowerCase();
+  const owner = config.SONAR_ORG.toLowerCase();
+  return config.NIGHTOPS_ALLOWED_REPOS.find((repo) => project === repo.replace('/', '_') || project === repo) ??
+    config.NIGHTOPS_ALLOWED_REPOS.find((repo, index) => index === 0 && repo.startsWith(`${owner}/`));
+}
+
 export function loadNightOpsConfig(env: Readonly<NodeJS.ProcessEnv> = process.env): NightOpsConfig {
   const result = NightOpsConfigSchema.safeParse(env);
   if (!result.success) {

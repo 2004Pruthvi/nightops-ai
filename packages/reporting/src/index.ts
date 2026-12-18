@@ -59,7 +59,9 @@ export function writeMorningReportArtifacts({ report, reportsDir, runDirectory }
   // Validate after redaction so the written JSON still meets the public schema.
   const safe = MorningReportSchema.parse(redactJsonRecord(report));
   const markdown = renderMorningReportMarkdown(safe);
-  atomicWrite(join(reportsDir, 'morning-report.json'), `${JSON.stringify(safe, null, 2)}\n`);
+  const json = `${JSON.stringify(safe, null, 2)}\n`;
+  atomicWrite(join(reportsDir, 'morning-report.json'), json);
+  atomicWrite(join(runDirectory, 'morning-report.json'), json);
   atomicWrite(join(reportsDir, 'morning-report.md'), markdown);
   atomicWrite(join(reportsDir, 'morning-report.html'), renderMorningReportHtml(safe));
   atomicWrite(join(runDirectory, 'morning-report.md'), markdown);
