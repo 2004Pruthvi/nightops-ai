@@ -1,4 +1,4 @@
-import type { AgentsView, EvidencePassport, IncidentDetails, MorningReportView, Overview, RecoveryView, RunEventRecord } from '../../apps/dashboard/src/api/types.js';
+import type { AgentsView, DemoState, EvidencePassport, IncidentDetails, MorningReportView, Overview, RecoveryView, ReplayRun, ReplayRunBundle, RunEventRecord } from '../../apps/dashboard/src/api/types.js';
 
 interface DashboardFixture {
   empty: Overview;
@@ -75,7 +75,8 @@ function makeAgents(): AgentsView {
   ];
   return {
     agents: agentDefinitions.map(([agentId, displayName, responsibility]) => ({ agentId, displayName, responsibility, status: 'COMPLETED',
-      currentIncidentId: null, lastAction: 'read-evidence', completedTasksCount: 1, latestCheckpointId: checkpointId, lastDurationMs: 100, lastUpdatedAtUtc: endedAtUtc })),
+      currentIncidentId: null, lastAction: 'read-evidence', completedTasksCount: 1, latestCheckpointId: checkpointId, lastDurationMs: 100, lastUpdatedAtUtc: endedAtUtc,
+      operationalState: 'COMPLETED', retryCount: 0, allowedTools: [], evidenceRefs: [checkpointId], lastInputSummary: null, lastOutputSummary: null, memoryHitsCount: 0 })),
     handoffs: [{ runtimeRunId: 'demo-sentinel', incidentId: verifiedId, checkpointId, agent: 'sentinel', status: 'succeeded',
       startedAtUtc, endedAtUtc, stage: 'SONAR_PASSED', target: 'investigator', durationMs: 2000 }],
     recentHandoffActions: actions,
@@ -110,9 +111,31 @@ function makeReport(shift: NonNullable<Overview['shift']>, verified: EvidencePas
       nextRecommendedActions: [verified, escalated].map(({ incidentId, nextDeveloperAction }) => ({ incidentId, checklist: nextDeveloperAction.checklist })),
     },
     evidenceValidation: { valid: true, errors: [], elapsedMs: shift.elapsedMs, elapsedHours: shift.elapsedMs / 3_600_000,
-      actualElapsedMs: shift.elapsedMs, meetsMinimumSixHours: false, mode: 'DEMO', counts: { pollCount: 0, idlePollCount: 0, activePollCount: 0,
+      actualElapsedMs: shift.elapsedMs, meetsMinimumSixHours: false, validationPhase: 'VALIDATED', mode: 'DEMO', counts: { pollCount: 0, idlePollCount: 0, activePollCount: 0,
         incidentsTotal: 2, repairsVerified: 1, recoveryEvents: recoveryEvents.length, agentActions: 2 } },
   };
+}
+
+export function recordedFixture(fixture: DashboardFixture) {
+  const { overview, agents, incidents, recovery, report } = fixture;
+  const { shift } = overview;
+  if (!shift || !report.evidenceValidation) throw new Error('Missing recorded fixture evidence');
+  const run: ReplayRun = { runId, mode: 'DEMO', status: 'COMPLETED', startedAtUtc, endedAtUtc,
+    elapsedMs: shift.elapsedMs, pollCount: 0, incidentsTotal: 2, repairsVerified: 1, recoveryEvents: 1 };
+  const events: RunEventRecord[] = [
+    { runId, timestamp: startedAtUtc, kind: 'shift.started' },
+    { runId, timestamp: startedAtUtc, incidentId: verifiedId, kind: 'incident.detected', stage: 'DETECTED' },
+    { runId, timestamp: '2026-01-01T00:00:01.000Z', incidentId: verifiedId, kind: 'remediation.transition', stage: 'REPAIR_STARTED' },
+    { runId, timestamp: endedAtUtc, incidentId: verifiedId, kind: 'remediation.transition', stage: 'PR_READY' },
+    { runId, timestamp: endedAtUtc, incidentId: verifiedId, kind: 'recovery.resumed' },
+    { runId, timestamp: endedAtUtc, kind: 'morning-briefing.completed' },
+  ];
+  const replay: ReplayRunBundle = { summary: null, events, recoveries: recovery.recoveries, report: report.report,
+    evidenceValidation: report.evidenceValidation, incidents: incidents.incidents.map((item) => ({ ...item, dedupeKey: 'a'.repeat(64), workspaceRoot: 'demo' })),
+    passports: incidents.incidents.flatMap(({ passport }) => passport ? [passport] : []) };
+  const demo: DemoState = { scenario: 'full-suite', scenarios: ['full-suite', 'end-to-end-repair', 'ts-compile', 'unit-test', 'sonar-smell', 'retry-success',
+    'low-confidence-escalation', 'crash-recovery', 'verification-blocked'], overview, agents, incidents: incidents.incidents, recovery, report };
+  return { run, replay, demo };
 }
 
 export function dashboardFixture(): DashboardFixture {
@@ -127,13 +150,17 @@ export function dashboardFixture(): DashboardFixture {
   const empty: Overview = {
     hasData: false, shift: null, control: { state: 'RUNNING', updatedAtUtc: null, reason: null },
     kpis: { incidentsDetected: 0, repairsVerified: 0, prsReady: 0, escalations: 0, blockedOrFailed: 0, recoveriesCount: 0,
-      activeAgents: 0, totalAgents: agents.agents.length, qualityGateStatus: 'NO_DATA', lastCheckpoint: null },
-    stageDistribution: [], recentEvents: [], agentTopology: agents.agents.map((agent) => ({ ...agent, status: 'IDLE', lastAction: null,
+      activeAgents: 0, totalAgents: agents.agents.length, qualityGateStatus: 'NO_DATA', lastCheckpoint: null, repositoriesMonitored: 0,
+      scansCompleted: 0, successfulScans: 0, failedScans: 0, verifiedSuccessRate: null, averageRepairDurationMs: null, lastSchedulerCheckpointId: null },
+    repositories: [], integrationsSummary: [], stageDistribution: [], recentEvents: [], agentTopology: agents.agents.map((agent) => ({ ...agent, status: 'IDLE', lastAction: null,
       completedTasksCount: 0, latestCheckpointId: null, lastDurationMs: null, lastUpdatedAtUtc: null })),
   };
   const shift: NonNullable<Overview['shift']> = { runId, mode: 'DEMO', status: 'COMPLETED', startedAtUtc, endedAtUtc,
     elapsedMs: Date.parse(endedAtUtc) - Date.parse(startedAtUtc), plannedDurationMs: null, lastCheckpointId: checkpointId,
-    lastCycleAtUtc: null, pollsCompleted: 0, idleCycles: 0 };
+    lastCycleAtUtc: null, pollsCompleted: 0, idleCycles: 0, activeCycles: 0, pollErrorsCount: 0, pollIntervalSeconds: null,
+    nextCycleAtUtc: null, regressionChecks: [], lastSchedulerCheckpointId: null, schedulerStatus: 'COMPLETED', healthySummary: 'Completed',
+    evidenceValidation: { valid: false, errors: [], elapsedMs: 0, elapsedHours: 0, counts: null, actualElapsedMs: 0,
+      meetsMinimumSixHours: false, mode: 'DEMO', validationPhase: 'INVALID' } };
   const overview: Overview = {
     ...empty, hasData: true, shift, agentTopology: agents.agents, recentEvents: agents.recentHandoffActions,
     kpis: { ...empty.kpis, incidentsDetected: 2, repairsVerified: 1, prsReady: 1, escalations: 1, recoveriesCount: 1,

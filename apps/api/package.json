@@ -7,6 +7,7 @@
   "scripts": { "start": "node --env-file-if-exists=../../.env dist/server.js" },
   "dependencies": {
     "@nightops/agents": "0.0.0",
+    "@nightops/integrations": "0.0.0",
     "@nightops/persistence": "0.0.0",
     "@nightops/reporting": "0.0.0",
     "@nightops/shared": "0.0.0",

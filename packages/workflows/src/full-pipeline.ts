@@ -2,7 +2,7 @@ import type { ModelProvider } from '@future-agi/omega-core';
 import { buildEvidencePassport, createMorningBriefingAgent } from '@nightops/agents';
 import { RunLogWriter, type IncidentRecord } from '@nightops/persistence';
 import { composeMorningReport, writeMorningReportArtifacts } from '@nightops/reporting';
-import { IncidentOutcomeSchema, type MorningReport, type RunEventRecord, type TriageInput } from '@nightops/shared';
+import { IncidentOutcomeSchema, type MorningReport, type RunEventRecord, type ShiftRun, type TriageInput } from '@nightops/shared';
 import { runBoundAgent } from './agent-run.js';
 import { NightOpsTriageCoordinator, type TriageOptions } from './index.js';
 import { NightOpsRemediationCoordinator, type RemediationOptions } from './remediation.js';
@@ -69,7 +69,7 @@ export class NightOpsPipelineCoordinator {
         }
         if (close && shift.endedAtUtc === null) database.updateShiftRun(runId, { status: 'RUNNING', endedAtUtc: new Date().toISOString() });
       });
-      return await this.brief(new RunLogWriter(runsDir, runId, shift.mode), close);
+      return await this.brief(new RunLogWriter(runsDir, runId, shift.mode), close, shift.mode);
     } finally { this.activeRuns.delete(runId); }
   }
 
@@ -106,7 +106,7 @@ export class NightOpsPipelineCoordinator {
     return stored;
   }
 
-  private async brief(log: RunLogWriter, close: boolean): Promise<MorningReport> {
+  private async brief(log: RunLogWriter, close: boolean, mode: ShiftRun['mode']): Promise<MorningReport> {
     const { database, morningBriefingModel, reportsDir = 'reports' } = this.options;
     const { runId } = log;
     const state: { report?: MorningReport; lessons?: Promise<number>; lessonsDone: boolean; written: boolean } = {
@@ -127,6 +127,10 @@ export class NightOpsPipelineCoordinator {
         state.written = true;
       },
     });
+    // Briefing is shift-scoped, so track its retries in the durable run log rather than inventing an incident recovery.
+    const previous = log.readEvents().findLast(({ kind }) => kind === 'morning-briefing.started' || kind === 'morning-briefing.completed');
+    log.writeEvent({ runId, kind: 'morning-briefing.started', timestamp: new Date().toISOString(),
+      stage: 'REPORTING', action: 'write-artifacts', details: { mode } });
     const audit = await runBoundAgent(agent, morningBriefingModel, runId, 'Close out this shift using only the three shift-bound tools.');
     const { report, written } = state;
     if (!report || !written) throw new Error('Morning Briefing did not write the shift artifacts');
@@ -134,6 +138,12 @@ export class NightOpsPipelineCoordinator {
     log.writeEvent({ runId, kind: 'morning-briefing.completed', timestamp: endedAtUtc, agent: 'morning-briefing',
       stage: 'REPORTING', action: 'write-artifacts', result: 'SUCCEEDED', details: { runtimeRunId, startedAtUtc, mode: report.mode } });
     this.completeIncidents(log);
+    if (previous?.kind === 'morning-briefing.started') {
+      log.writeEvent({ runId, kind: 'morning-briefing.recovered', timestamp: new Date().toISOString(),
+        stage: 'REPORTING', action: 'resume-closeout', result: 'SUCCEEDED', details: {
+          interruptedStartedAtUtc: previous.timestamp, runtimeRunId, mode: report.mode,
+        } });
+    }
     if (!close) return report;
     const shift = database.updateShiftRun(runId, { status: 'COMPLETED', endedAtUtc: report.endedAtUtc });
     log.writeSummary({ ...shift, generatedAtUtc: report.generatedAtUtc, counts: report.counts,

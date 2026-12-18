@@ -17,11 +17,17 @@ NightOps AI operates unattended overnight against real developer repositories. E
 - **Test Sandbox Isolation (`LocalSandbox({ inheritEnv: false })`):**
   When Quality Guardian executes `npm test`, `tsc`, `eslint`, or `npm run build` on target repository code, it spawns inside Omega's `LocalSandbox` with `inheritEnv: false`. `GITHUB_TOKEN`, `SONAR_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, and `AGENTCC_API_KEY` are **stripped completely** from the child process environment.
 - **Tirion Process Isolation:**
-  Tirion runs via `SubagentSupervisor` + `LocalSandbox` inside `.nightops/worktrees/<incidentId>` with `inheritEnv: false`, receiving only its own auth/home path (`TIRION_HOME` / `LOCALAPPDATA` / `TIRION_VORTEX_*` when configured), **never** NightOps' `GITHUB_TOKEN` or Omega LLM provider keys.
+  Tirion runs via `SubagentSupervisor` + `LocalSandbox` inside `.nightops/worktrees/<incidentId>-a<attempt>` with `inheritEnv: false`, receiving only its own auth/home path (`TIRION_HOME` / `LOCALAPPDATA` / `TIRION_VORTEX_*` when configured), **never** NightOps' `GITHUB_TOKEN` or Omega LLM provider keys.
 - **Log & Passport Redaction:**
   All logs written to `runs/<run-id>/events.jsonl`, `nightops.sqlite`, `reports/morning-report.*`, and Evidence Passports pass through `redactSecrets()` (covering `ghp_`, `github_pat_`, `gho_`, `squ_`, `sqp_`, `sqa_`, `sk-`, `AIza`, Bearer headers, JWTs, private key blocks, and configured runtime secret values).
 
 ---
+
+### Guarantees & Isolation Limitations
+
+Quality Guardian and the Tirion runner use Omega `LocalSandbox({ inheritEnv: false })` in an isolated `git worktree`. The child does not inherit the parent environment; only explicitly supplied settings are passed. Tirion may receive its own configured credentials. The worktree separates the repair checkout from the main checkout, and `DiffGuard` bounds and rejects disallowed changes before the patch is published. These are defense-in-depth controls, not a guarantee that an arbitrary child process cannot reach host resources.
+
+Local execution is **not OS-kernel sandboxing or VM isolation**. A worktree shares Git metadata with its repository and is not a filesystem or network boundary. For an OS-enforced boundary, run the worker and its children inside a dedicated, least-privilege container with restricted mounts, credentials, and network access. A container still shares the host kernel; use a VM if a separate kernel is required.
 
 ## 3. Prompt-Injection Defense (Untrusted Repository & Log Data)
 CI logs, issue bodies, commit messages, and source files in scanned repositories are treated as **untrusted data**:

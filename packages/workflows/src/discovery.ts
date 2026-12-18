@@ -3,11 +3,12 @@ import { z } from 'zod';
 import { normalizeIncidentEvidence } from '@nightops/agents';
 import { readCheckoutIdentity, type GitHubClient, type SonarQubeClient } from '@nightops/integrations';
 import type { NightOpsDatabase } from '@nightops/persistence';
-import { TriageInputSchema, UtcTimestampSchema, redactSecrets, type NightOpsConfig, type TriageInput } from '@nightops/shared';
+import { TriageInputSchema, UtcTimestampSchema, redactSecrets, sonarRepository, type NightOpsConfig, type TriageInput } from '@nightops/shared';
 import type { PipelineFailure } from './full-pipeline.js';
 
-export interface DiscoveryResult { failures: PipelineFailure[]; pollErrors: PollError[] }
-export interface PollError { repository: string; source: 'GitHub' | 'SonarQube'; error: string }
+interface PollSource { repository: string; source: 'GitHub' | 'SonarQube' }
+export interface DiscoveryResult { failures: PipelineFailure[]; pollErrors: PollError[]; successfulSources?: PollSource[] }
+export interface PollError extends PollSource { error: string }
 export interface DiscoveryOptions {
   config: NightOpsConfig;
   database: Pick<NightOpsDatabase, 'findIncidentByDedupeKey' | 'listIncidents'>;
@@ -20,19 +21,13 @@ export interface DiscoveryOptions {
   admit?: (failure: PipelineFailure) => boolean;
 }
 
-function sonarRepository(config: NightOpsConfig): string | undefined {
-  const project = config.SONAR_PROJECT_KEY.toLowerCase();
-  const owner = config.SONAR_ORG.toLowerCase();
-  return config.NIGHTOPS_ALLOWED_REPOS.find((repo) => project === repo.replace('/', '_') || project === repo) ??
-    config.NIGHTOPS_ALLOWED_REPOS.find((repo, index) => index === 0 && repo.startsWith(`${owner}/`));
-}
-
 export async function discoverRepositoryFailures(options: DiscoveryOptions): Promise<DiscoveryResult> {
   const { config, database, github, sonar, signal, admit } = options;
   const workspaceRoot = await realpath(options.workspaceRoot);
   if (!(await stat(workspaceRoot)).isDirectory()) throw new Error('Discovery workspace must be a directory');
   const limit = z.int().min(1).max(100).parse(options.maxRunsPerRepo ?? 5);
-  const result: DiscoveryResult = { failures: [], pollErrors: [] };
+  const successfulSources: PollSource[] = [];
+  const result: DiscoveryResult = { failures: [], pollErrors: [], successfulSources };
   const seen = new Set<string>();
   const clean = (value: string) => redactSecrets(redactSecrets(value), [config.GITHUB_TOKEN, config.SONAR_TOKEN]);
   const remember = (value: TriageInput) => {
@@ -51,6 +46,7 @@ export async function discoverRepositoryFailures(options: DiscoveryOptions): Pro
   for (const repository of config.NIGHTOPS_ALLOWED_REPOS) {
     signal?.throwIfAborted();
     let covered = false;
+    const errorsBefore = result.pollErrors.length;
     try {
       const runs = await github.listFailedWorkflowRuns(repository);
       const newest = runs.slice().sort((a, b) => (Date.parse(b.updated_at ?? '') || 0) - (Date.parse(a.updated_at ?? '') || 0) || b.id - a.id);
@@ -78,6 +74,7 @@ export async function discoverRepositoryFailures(options: DiscoveryOptions): Pro
         }
       }
     } catch (error) { report(repository, 'GitHub', error); }
+    if (result.pollErrors.length === errorsBefore) successfulSources.push({ repository, source: 'GitHub' });
     signal?.throwIfAborted();
     if (!sonar || repository !== sonarRepo || covered || database.listIncidents().some((incident) =>
       incident.repository === repository && incident.input.workflowRunId !== null &&
@@ -89,13 +86,14 @@ export async function discoverRepositoryFailures(options: DiscoveryOptions): Pro
       const candidates = issues.data.filter(({ type, impacts }) => !impacts?.some(({ softwareQuality }) => softwareQuality === 'SECURITY') &&
         (type === 'BUG' || type === 'CODE_SMELL' || (type === undefined && impacts?.some(({ softwareQuality }) =>
           softwareQuality === 'RELIABILITY' || softwareQuality === 'MAINTAINABILITY'))));
-      if (!candidates.length) continue;
+      if (!candidates.length) { successfulSources.push({ repository, source: 'SonarQube' }); continue; }
       const { head } = await readCheckoutIdentity(workspaceRoot);
       for (const issue of candidates.slice(0, limit)) {
         remember({ repository, commitSha: head, workflowRunId: null, jobId: null, failureCategory: 'SONAR_ISSUE',
           severity: 'MEDIUM', sonarIssueKeys: [clean(issue.key)], detectedAtUtc: new Date().toISOString(),
           target: `SonarQube ${clean(issue.key)}`.slice(0, 512), evidence: [clean(`${issue.component}:${String(issue.line ?? '')} ${issue.rule}: ${issue.message}`).slice(0, 16_384)] });
       }
+      successfulSources.push({ repository, source: 'SonarQube' });
     } catch (error) { report(repository, 'SonarQube', error); }
   }
   return result;

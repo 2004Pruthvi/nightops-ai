@@ -177,6 +177,7 @@ export class NightOpsShiftScheduler {
       heartbeat = store.heartbeat(claimed.id, claimed.startedAt).then(() => undefined, () => undefined);
     }, staleMs / 3).unref();
     try {
+      this.event(log, 'poll.started', { stage: 'POLL', action: 'poll', details: { epochRunId: claimed.id } });
       const result = await this.work(log, true);
       const kind = result.active ? 'ACTIVE_POLL' : result.errors ? 'POLL_ERROR' : 'IDLE_POLL';
       this.event(log, kind, { stage: 'POLL', action: 'poll', result: result.active ? 'ACTIVE' : result.errors ? 'ERROR' : 'IDLE',
@@ -203,10 +204,12 @@ export class NightOpsShiftScheduler {
     const recovered = existing ? await reconcile?.(log.runId, signal) : undefined;
     signal?.throwIfAborted();
     if (this.controlState() !== 'RUNNING') return { active: false, errors: false };
-    const { failures, pollErrors } = discover ? await this.options.discover() : { failures: [], pollErrors: [] };
+    const { failures, pollErrors, successfulSources } = discover ? await this.options.discover() : { failures: [], pollErrors: [] };
     signal?.throwIfAborted();
     for (const { repository, source, error } of pollErrors) this.event(log, 'poll.source_error', { stage: 'DISCOVERY', action: source,
       result: 'ERROR', error, details: { repository } });
+    for (const { repository, source } of successfulSources ?? []) this.event(log, 'poll.source_scanned', { stage: 'DISCOVERY',
+      action: source, result: 'SUCCEEDED', details: { repository } });
     const active = existing || Boolean(recovered?.length) || failures.length > 0;
     if (active && this.controlState() === 'RUNNING') {
       await runPipeline(log.runId, failures, signal);

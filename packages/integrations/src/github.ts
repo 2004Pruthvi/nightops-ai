@@ -13,6 +13,8 @@ const rawPull = z.object({ number: id, node_id: z.string().min(1), html_url: z.u
 const job = z.object({ id, name: z.string(), status: z.string(), conclusion: z.string().nullable(),
   completed_at: z.string().nullish(),
   steps: z.array(z.object({ name: z.string(), conclusion: z.string().nullable() })).optional() });
+const quota = z.object({ limit: z.int().nonnegative(), remaining: z.int().nonnegative(), reset: z.int().nonnegative() });
+const rateLimit = z.object({ resources: z.object({ core: quota }) });
 const check = z.object({ id, name: z.string(), status: z.string(), conclusion: z.string().nullable(), details_url: z.url().nullish(),
   output: z.object({ summary: z.string().nullish(), text: z.string().nullish() }).optional() });
 
@@ -68,8 +70,8 @@ export class GitHubClient {
     return new URL(`repos/${repo}/${endpoint}`, this.base);
   }
 
-  private async request<T>(repo: string, url: URL, decode: (response: Response, signal: AbortSignal) => Promise<T>, body?: object): Promise<T> {
-    this.assertAllowedRepo(repo);
+  private async request<T>(repo: string | undefined, url: URL, decode: (response: Response, signal: AbortSignal) => Promise<T>, body?: object): Promise<T> {
+    if (repo !== undefined) this.assertAllowedRepo(repo);
     try {
       return await withDeadline(this.timeout, async (signal) => {
         const headers = { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
@@ -86,7 +88,7 @@ export class GitHubClient {
     } catch (error) { throw new Error(safeText(error, this.token)); }
   }
 
-  private async json<T>(repo: string, url: URL, schema: z.ZodType<T>, body?: object): Promise<T> {
+  private async json<T>(repo: string | undefined, url: URL, schema: z.ZodType<T>, body?: object): Promise<T> {
     return this.request(repo, url, async (response) => {
       if (!response.ok) { discardBody(response); throw new Error('Unexpected GitHub API redirect'); }
       const parsed = schema.safeParse(await jsonBody(response));
@@ -97,6 +99,10 @@ export class GitHubClient {
 
   private redact<T>(schema: z.ZodType<T>, input: unknown): T {
     return schema.parse(redactLogValue(z.json().parse(input), [this.token]));
+  }
+
+  async getRateLimit() {
+    return (await this.json(undefined, new URL('rate_limit', this.base), rateLimit)).resources.core;
   }
 
   async listFailedWorkflowRuns(repo: string): Promise<GitHubFailedRun[]> {

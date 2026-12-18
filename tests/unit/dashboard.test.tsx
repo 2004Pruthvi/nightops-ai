@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dashboard } from '../../apps/dashboard/src/index.js';
 import { api, isSafeHttpsUrl, subscribe } from '../../apps/dashboard/src/api/client.js';
 import type { Connection, Overview } from '../../apps/dashboard/src/api/types.js';
-import { dashboardFixture } from './dashboard-fixture.js';
+import { dashboardFixture, recordedFixture } from './dashboard-fixture.js';
 
 // jsdom has no browser layout; exercise what the overview gives the chart, not SVG geometry.
 vi.mock('recharts', () => ({
@@ -25,6 +25,7 @@ class MockStream extends EventTarget {
 }
 
 const fixture = dashboardFixture();
+const recorded = recordedFixture(fixture);
 let responses: Map<string, unknown>;
 let root: Root | undefined;
 const network = vi.fn<typeof globalThis.fetch>();
@@ -75,9 +76,11 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', MockStream);
   vi.stubGlobal('fetch', network);
   MockStream.streams = [];
+  vi.stubGlobal('localStorage', { getItem: vi.fn(() => null), setItem: vi.fn() });
   responses = new Map<string, unknown>([
     ['/api/overview', fixture.overview], ['/api/agents', fixture.agents], ['/api/incidents', fixture.incidents],
-    ['/api/recovery', fixture.recovery], ['/api/morning-report', fixture.report],
+    ['/api/recovery', fixture.recovery], ['/api/morning-report', fixture.report], ['/api/demo/state', recorded.demo],
+    ['/api/replay/runs', { runs: [recorded.run] }], [`/api/replay/runs/${recorded.run.runId}`, recorded.replay],
   ]);
   network.mockReset().mockImplementation((request) => Promise.resolve(
     typeof request === 'string' && responses.has(request) ? json(responses.get(request)) : new Response(null, { status: 404 }),
@@ -190,7 +193,7 @@ describe('dashboard views', () => {
     expect(button('Pause auto-scroll').getAttribute('aria-pressed')).toBe('true');
     snapshot.recentEvents.push({ runId: shift.runId, timestamp: shift.startedAtUtc, kind: 'fixture.error', error: 'Recorded fixture warning' });
     await update(() => { stream().snapshot(snapshot); });
-    expect(body()).toContain('Live · 10s sync');
+    expect(body()).toContain('Live sync');
     expect(log.textContent).toContain('Recorded fixture warning');
     expect(log.scrollTop).toBe(0);
     await click(button('Pause auto-scroll'));
@@ -255,6 +258,21 @@ describe('dashboard views', () => {
     expect(nav('/agents').getAttribute('aria-current')).toBe('page');
   });
 
+  it('opens the native agent inspector, exposes recorded actions, and restores focus on Escape', async () => {
+    await mount('/agents');
+    const opener = button('Inspect Sentinel');
+    opener.focus();
+    await click(opener);
+    const dialog = select('dialog[open]');
+    expect(dialog.getAttribute('closedby')).toBe('any');
+    expect(dialog.querySelector('h1')?.textContent).toContain('Agent Inspector · Sentinel');
+    expect(dialog.textContent).toContain('detect');
+    expect(document.activeElement).toBe(dialog.querySelector('.inspector-close'));
+    await key(dialog, 'Escape');
+    expect(document.querySelector('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('filters incidents, moves focus between passport tabs, and submits a review with a note', async () => {
     const incident = fixture.incidents.incidents.find(({ outcome }) => outcome === 'PR_READY') ?? missing('verified incident');
     await mount('/incidents');
@@ -270,34 +288,103 @@ describe('dashboard views', () => {
     await edit(select('#incident-outcome'), 'PR_READY');
     await click(button(`Inspect ${incident.incidentId}`));
     expect(tab(0).getAttribute('aria-selected')).toBe('true');
+    expect(select('pre[aria-label^="Incident evidence excerpt"]').hasAttribute('tabindex')).toBe(false);
     await key(tab(0), 'Enter');
     await key(tab(0), 'ArrowRight');
     expect(document.activeElement).toBe(tab(1));
     expect(tab(1).getAttribute('aria-selected')).toBe('true');
     expect(tab(1).tabIndex).toBe(0);
     expect(select('[role="tabpanel"]:not([hidden])').tabIndex).toBe(0);
-    expect(select('pre[aria-label="Unified diff"]').hasAttribute('tabindex')).toBe(false);
-    expect(textMatch('span', '+return').classList.contains('diff-add')).toBe(true);
-    expect(textMatch('span', '-return').classList.contains('diff-remove')).toBe(true);
-    expect(select('.diff-hunk').textContent).toContain('@@');
-    await key(tab(1), 'ArrowLeft');
+    expect(document.querySelectorAll('[role="tab"]')).toHaveLength(9);
+    await click(tab(3));
+    expect(select('[role="region"][aria-label^="Unified diff"]').hasAttribute('tabindex')).toBe(false);
+    expect(select('.diff-add').textContent).toContain('+return');
+    expect(select('.diff-remove').textContent).toContain('-return');
+    await click(button('Split'));
+    expect(select('[role="region"][aria-label^="Split diff"]').hasAttribute('tabindex')).toBe(false);
+    await click(tab(6));
+    expect(document.querySelectorAll('.passport-question')).toHaveLength(12);
+    expect(select('.passport-verified').textContent).toMatch(/\d+\/12 Verified/);
+    expect(select('.passport-provenance').textContent).toBe('Simulated (DEMO)');
+    expect(document.querySelector('.passport-raw')).toBeNull();
+    await click(button('View Raw JSON'));
+    const raw = select('.passport-raw');
+    expect(raw.textContent).toContain(incident.incidentId);
+    expect(raw.hasAttribute('tabindex')).toBe(false);
+    expect(select('pre[aria-label^="Recorded evidence excerpt"]').hasAttribute('tabindex')).toBe(false);
+    await click(button('Hide Raw JSON'));
+    expect(document.querySelector('.passport-raw')).toBeNull();
+    await key(tab(6), 'End');
+    expect(document.activeElement).toBe(tab(8));
+    await key(tab(8), 'Home');
     expect(document.activeElement).toBe(tab(0));
     await key(tab(0), 'ArrowLeft');
-    expect(document.activeElement).toBe(tab(2));
-    expect(select('a[href^="https:"][target="_blank"]').getAttribute('rel')).toBe('noopener noreferrer');
+    expect(document.activeElement).toBe(tab(8));
     const note = select('textarea');
     if (!(note instanceof HTMLTextAreaElement)) throw new TypeError('Expected a review textarea');
     await edit(note, 'Reviewed verification evidence');
     network.mockResolvedValueOnce(new Response(null, { status: 409 }));
     await click(button('Request Changes'));
     expect(select('[role="alert"]').textContent).toContain('Wait for a persisted Evidence Passport');
-    network.mockResolvedValueOnce(json({}));
+    network.mockResolvedValueOnce(json({ incidentId: incident.incidentId, humanApprovalStatus: 'APPROVED', passport: incident.passport }));
     await click(button('Approve Ready for Human Merge'));
     expect(network).toHaveBeenCalledWith(`/api/incidents/${incident.incidentId}/approval`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"status":"APPROVED","note":"Reviewed verification evidence"}',
     });
     expect(select('[role="tabpanel"]:not([hidden])').textContent).toContain('APPROVED');
     expect(note.value).toBe('');
+  });
+
+  it('switches to isolated demo data and projects replay speed, jumps, and scrubber', async () => {
+    await mount();
+    await click(button('Demo Sandbox'));
+    expect(body()).toContain('DEMO MODE · SIMULATED SANDBOX');
+    network.mockResolvedValueOnce(json({ ...recorded.demo, scenario: 'ts-compile' }));
+    await edit(select('[aria-label="Demo Sandbox settings"] select'), 'ts-compile');
+    expect(network).toHaveBeenCalledWith('/api/demo/scenario', expect.objectContaining({ body: '{"scenario":"ts-compile"}' }));
+    await click(button('Replay Shift'));
+    expect(body()).toContain('REPLAY SHIFT · READ-ONLY');
+    expect(stream().close).toHaveBeenCalledOnce();
+    vi.useFakeTimers();
+    await click(button('Play'));
+    await update(() => { vi.advanceTimersByTime(16); });
+    expect(select('.scrubber').textContent).toContain('1/6');
+    await click(button('Pause'));
+    await update(() => { vi.advanceTimersByTime(2000); });
+    expect(select('.scrubber').textContent).toContain('1/6');
+    await click(button('50x'));
+    expect(button('50x').getAttribute('aria-pressed')).toBe('true');
+    await click(button('Jump to Repair'));
+    expect(select('.replay-clock').textContent).toContain('2026-01-01T00:00:01.000Z');
+    await edit(select('.scrubber input'), '6');
+    expect(select('.replay-clock').textContent).toContain('2026-01-01T00:00:02.000Z');
+    await click(button('Restart'));
+    expect(select('.scrubber').textContent).toContain('0/6');
+  });
+
+  it('starts Guided Demo in Full Suite and navigates all eight scenes and their evidence tabs', async () => {
+    await mount();
+    network.mockResolvedValueOnce(json(recorded.demo));
+    await click(button('Start Guided Demo'));
+    expect(network).toHaveBeenCalledWith('/api/demo/scenario', expect.objectContaining({ body: '{"scenario":"full-suite"}' }));
+    const scenes = [
+      ['Problem', '/'], ['Sentinel Detection', '/agents'], ['Investigator Root Cause & Memory', '/incidents', 'Root Cause'],
+      ['Repair Engineer + Tirion Worktree', '/incidents', 'Code Changes'], ['Quality Guardian Tests & SonarQube', '/incidents', 'SonarQube'],
+      ['Crash Interruption & Checkpoint Recovery', '/recovery'], ['Verified Ready PR', '/incidents', 'Evidence Passport'], ['Morning Report', '/morning-report'],
+    ] as const;
+    for (const [[title, route, selected], index] of scenes.map((entry, index) => [entry, index] as const)) {
+      expect(select('.guided-demo').textContent).toContain(`Scene ${String(index + 1)} of 8`);
+      expect(select('.guided-demo h2').textContent).toBe(title);
+      expect(globalThis.location.pathname).toMatch(new RegExp(`^${route}(?:/|$)`));
+      if (selected) expect(select('[role="tab"][aria-selected="true"]').textContent).toBe(selected);
+      if (index < scenes.length - 1) await click(button('Next scene'));
+    }
+    await click(button('Previous scene'));
+    expect(select('.guided-demo h2').textContent).toBe('Verified Ready PR');
+    await click(button('Next scene'));
+    await click(button('Finish Guided Demo'));
+    expect(document.querySelector('.guided-demo')).toBeNull();
+    expect(body()).toContain('DEMO MODE · SIMULATED SANDBOX');
   });
 
   it('renders the morning report, safe exports, and validation notes', async () => {
@@ -308,8 +395,14 @@ describe('dashboard views', () => {
     responses.set('/api/morning-report', data);
     await mount('/morning-report');
     expect(select('h1').textContent).toBe('Good morning, Pruthvi. Here is what happened while you were asleep.');
-    for (const format of ['md', 'json', 'html']) expect(select(`a[href="/api/morning-report/export?format=${format}"]`)).toBeDefined();
-    expect(body()).toContain('Evidence Validation: Invalid · Six-hour minimum not met');
+    for (const format of ['Markdown', 'JSON', 'HTML']) expect(button(`Export ${format}`)).toBeDefined();
+    expect(body()).toContain('Simulated evidence validation incomplete');
+    for (const tier of ['Critical', 'Requires Review', 'Informational']) expect(body()).toContain(tier);
+    await edit(select('.report-calculator input'), '120');
+    expect(select('output').textContent).toBe('2');
+    await edit(select('.report-calculator input'), '');
+    expect(select('output').textContent).toBe('—');
+    expect(select('.report-calculator input').getAttribute('aria-invalid')).toBe('true');
     expect(body()).toContain('Missing matching shift closeout event');
     expect(body()).toContain('DEMO MODE · Simulated report');
     expect(body()).toContain('Next Recommended Actions');

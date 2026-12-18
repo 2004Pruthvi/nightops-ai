@@ -1,12 +1,16 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Fastify, { type FastifyReply } from 'fastify';
+import Fastify from 'fastify';
 import { defaultControlPath, readShiftControl, writeShiftControl, type NightOpsDatabase } from '@nightops/persistence';
 import { renderMorningReportHtml, renderMorningReportMarkdown } from '@nightops/reporting';
-import { IncidentIdSchema, MorningReportSchema, redactJsonRecord } from '@nightops/shared';
+import { MorningReportSchema, redactJsonRecord } from '@nightops/shared';
 import { z } from 'zod';
 import { ApprovalSchema, mirrorApproval, updateApproval } from './approval.js';
 import { agents, incidentDetails, overview, recovery, withDatabase } from './data-service.js';
+import { registerDemo } from './demo-sandbox.js';
+import { controlBody, controlStates, incidentParam, invalid, noPassport, notFound } from './http-replies.js';
+import { registerLiveOperations } from './live-operations.js';
+import { registerReplay } from './replay.js';
 import { morningReport } from './reports.js';
 import { registerStream } from './sse.js';
 import { registerStatic } from './static-assets.js';
@@ -17,6 +21,12 @@ export type IncidentDetails = ReturnType<typeof incidentDetails>;
 export type RecoveryView = ReturnType<typeof recovery>;
 export type MorningReportView = ReturnType<typeof morningReport>;
 export type { ShiftControl } from '@nightops/persistence';
+export type { OperationalState } from './agents.js';
+export type { DemoScenario, DemoState } from './demo-sandbox.js';
+export type { ValidationPhase } from './evidence.js';
+export type { IntegrationId, IntegrationsStatus } from './integrations.js';
+export type { SchedulerStatus } from './poll-telemetry.js';
+export type { ReplayRun, ReplayRunBundle } from './replay.js';
 
 export interface NightOpsApiOptions {
   dbPath?: string;
@@ -28,13 +38,8 @@ export interface NightOpsApiOptions {
   logger?: boolean;
 }
 
-const controlBody = z.strictObject({ action: z.enum(['pause', 'resume', 'stop']), reason: z.string().trim().max(300).optional() });
-const states = { pause: 'PAUSED', resume: 'RUNNING', stop: 'STOPPED' } as const;
 const exportQuery = z.strictObject({ format: z.enum(['md', 'json', 'html']).default('md') });
-const incidentParam = z.strictObject({ incidentId: IncidentIdSchema });
 const contentTypes = { md: 'text/markdown', json: 'application/json', html: 'text/html' };
-const invalid = (reply: FastifyReply) => reply.code(400).send({ error: 'Invalid request' });
-const notFound = (reply: FastifyReply) => reply.code(404).send({ error: 'Not Found' });
 
 export function buildServer(options: NightOpsApiOptions = {}) {
   const dbPath = resolve(options.dbPath ?? process.env.NIGHTOPS_DB_PATH ?? '.nightops/nightops.sqlite');
@@ -53,12 +58,12 @@ export function buildServer(options: NightOpsApiOptions = {}) {
   });
   server.setErrorHandler((error: { statusCode?: number }, _request, reply) => {
     if (error.statusCode && error.statusCode >= 400 && error.statusCode < 500) {
-      return reply.code(error.statusCode).send({ error: 'Invalid request' });
+      return reply.code(error.statusCode).send(redactJsonRecord({ error: 'Invalid request' }));
     }
-    return reply.code(503).send({ error: 'NightOps data temporarily unavailable' });
+    return reply.code(503).send(redactJsonRecord({ error: 'NightOps data temporarily unavailable' }));
   });
   const broadcast = registerStream(server, Number.isSafeInteger(interval) && interval > 0 && interval <= 2_147_483_647 ? interval : 10_000, snapshot);
-  server.get('/health', () => ({ status: 'ok', service: 'nightops-api' }));
+  server.get('/health', () => redactJsonRecord({ status: 'ok', service: 'nightops-api' }));
   server.get('/api/overview', () => redactJsonRecord(snapshot()));
   server.get('/api/agents', () => redactJsonRecord(read((database) => agents(paths, database))));
   server.get('/api/incidents', () => redactJsonRecord({ incidents: read((database) =>
@@ -79,7 +84,7 @@ export function buildServer(options: NightOpsApiOptions = {}) {
     if (!parsed.success) return notFound(reply);
     const result = withDatabase(dbPath, false, (database) => database && updateApproval(database, parsed.data.incidentId, body.data));
     if (!result || result.code === 404) return notFound(reply);
-    if (result.code === 409) return reply.code(409).send({ error: 'No persisted Evidence Passport for this incident' });
+    if (result.code === 409) return noPassport(reply);
     try { mirrorApproval(paths.runsDir, result.event); }
     catch { request.log.warn('Approval committed to SQLite; run log append unavailable'); }
     broadcast();
@@ -104,10 +109,13 @@ export function buildServer(options: NightOpsApiOptions = {}) {
     const parsed = controlBody.safeParse(request.body);
     if (!parsed.success) return invalid(reply);
     const { action, reason } = parsed.data;
-    const control = writeShiftControl(paths.controlPath, states[action], reason);
+    const control = writeShiftControl(paths.controlPath, controlStates[action], reason);
     broadcast();
     return reply.send(redactJsonRecord(control));
   });
+  registerLiveOperations(server, paths);
+  registerReplay(server, paths.runsDir);
+  registerDemo(server);
   registerStatic(server, resolve(options.dashboardDistDir ?? fileURLToPath(new URL('../../dashboard/dist/site', import.meta.url))));
   return server;
 }

@@ -154,7 +154,7 @@ nightops-ai/
 - `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs` — download job failure logs (followed through GitHub's 302 redirect, sanitized and bounded before LLM exposure)
 - `GET /repos/{owner}/{repo}/pulls?head={owner}:{branch}&state=all` — idempotent PR existence check before creating a PR
 - `POST /repos/{owner}/{repo}/pulls` — create Draft Pull Request (`draft: true`)
-- `PATCH /repos/{owner}/{repo}/pulls/{pull_number}` or GraphQL `markPullRequestReadyForReview` — promote from Draft to Ready only after tests + SonarQube Quality Gate pass (Note: GitHub REST `PATCH /pulls/{id}` updates title/body/state; marking a draft PR ready uses GitHub GraphQL `markPullRequestReadyForReview` mutation! Verify and implement both cleanly in `packages/integrations`).
+- GraphQL `markPullRequestReadyForReview` — the [GitHub client](../packages/integrations/src/github.ts) uses this mutation to promote a draft PR. The workflow calls it only after local verification and the PR-specific SonarQube gate pass.
 
 ### 4.2 SonarQube Cloud Web API (`https://sonarcloud.io`)
 - `GET /api/ce/task?id={ceTaskId}` — poll Compute Engine task until `status === "SUCCESS"` (or fail/block on `FAILED`/`CANCELED`/timeout), capturing `analysisId`.
@@ -177,4 +177,29 @@ nightops-ai/
 - Built-in `node:sqlite` (`DatabaseSync`) works identically on Windows 11 and Linux with zero native addon compilation.
 - All process execution (`git`, `npm`, `npx`, `tirion`) uses argument arrays (`spawn` with `shell: false` where supported or direct executable resolution without concatenating shell commands).
 - Process termination recovery tests support both POSIX `SIGKILL` and Windows process termination (`child.kill("SIGKILL")` / `taskkill /F /T /PID`).
-- Local execution uses isolated `git worktree` + stripped-env `LocalSandbox`; `Dockerfile` and `docker-compose.yml` provide Linux container deployment parity.
+- Local execution uses an isolated `git worktree` and a stripped-environment `LocalSandbox`, not an OS sandbox. See [Security & Trust Boundaries](SECURITY.md#guarantees--isolation-limitations) for container and VM limitations.
+
+## 6. SRE Command Center Modes & API
+
+```mermaid
+flowchart LR
+    SQL[(Configured SQLite)] --> Live[Live Shift]
+    Run[Run artifacts] --> Live
+    Run --> Replay[Replay Shift: read-only]
+    Fixture[Seeded scenarios] --> DemoStore[(Temporary demo store)]
+    DemoStore --> Demo[Demo Sandbox: simulated]
+    Live --> Views[Five dashboard pages]
+    Replay --> Views
+    Demo --> Views
+    Views --> Incident[Incident Explorer: nine tabs]
+    Incident --> Diff[Code Changes: Unified or Split]
+    Incident --> Passport[Evidence Passport: twelve questions]
+```
+
+| Mode | API and boundaries |
+|---|---|
+| **Live Shift** | `GET /api/overview`, `/api/agents`, `/api/incidents`, `/api/recovery`, and `/api/morning-report` read the configured database and artifacts. `GET /api/stream` sends overview snapshots. `GET /api/integrations?probe=1` requests GitHub rate-limit and SonarQube main-branch baseline data when configured; that baseline never substitutes for a PR gate. `GET /api/logs/export` optionally filters by `runId` and exports sanitized `SHIFT` JSONL only. Controls and human approval write local state. |
+| **Replay Shift** | `GET /api/replay/runs` lists recordings; `GET /api/replay/runs/:runId` reads the summary, events, recoveries, incident snapshots, passports, report and validation. The browser projects the selected point in original UTC. Playback does not change either store or contact integrations. |
+| **Demo Sandbox** | `GET /api/demo/state` reads a temporary sandbox. `POST /api/demo/scenario`, `/api/demo/reset`, `/api/demo/control`, and `/api/demo/incidents/:incidentId/approval` change only that sandbox. The sandbox is scoped to the API instance, not to a browser session. No live GitHub, SonarQube, or agent execution backs the fixtures. A separately generated CLI `DEMO` recording remains marked simulated when opened through Live or Replay. |
+
+The [agent API](../apps/api/src/agents.ts) derives operational states from recorded activity and scheduler status; see the [agent roster](AGENTS.md#operational-state-vs-incident-stage). The workspace tabs are **Overview**, **Root Cause**, **Agent Activity**, **Code Changes**, **Verification**, **SonarQube**, **Evidence Passport**, **Recovery**, and **Human Review**. The [Evidence guide](EVIDENCE.md) distinguishes recorded facts, AI assessments, missing data, simulated evidence, and local human decisions.

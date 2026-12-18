@@ -4,6 +4,7 @@
   "include": ["src/**/*.ts"],
   "references": [
     { "path": "../../packages/shared" }, { "path": "../../packages/persistence" },
-    { "path": "../../packages/reporting" }, { "path": "../../packages/workflows" }, { "path": "../../packages/agents" }
+    { "path": "../../packages/reporting" }, { "path": "../../packages/workflows" }, { "path": "../../packages/agents" },
+    { "path": "../../packages/integrations" }
   ]
 }

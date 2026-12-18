@@ -265,15 +265,33 @@ npm run shift:resume -- --continue
 npm run typecheck
 npm run lint
 npm run test:recovery      # Real OS SIGKILL / taskkill crash recovery across all workflow boundaries
-npm run test:coverage      # Full unit, integration, API/SSE & React jsdom suite (24 files / 217 tests)
+npm run test:coverage      # Vitest suites with V8 coverage and LCOV output
 npm run test:e2e           # Headless Chromium Playwright E2E across all 5 dashboard views
 ```
 
 ---
 
+## Using the SRE Command Center
+
+Use the **Live | Replay | Demo** switcher in the top command bar to choose an evidence source:
+
+| Mode | What you are looking at | What you can do |
+|---|---|---|
+| **Live Shift** | The configured SQLite database and persisted shift artifacts, with updates from the live stream. In a genuine running shift, **Shift in progress — awaiting 6h minimum** is a progress status, not a failed validation. An idle scan with no incident is a normal outcome. | Monitor repositories and integrations, inspect incidents, control the live shift, and record a human review when a Passport is available. |
+| **Replay Shift** | Recorded artifacts from the selected run. Playback uses the run's original UTC timestamps; changing speed changes how quickly you move through the record, not when anything happened. | Select a run, play/pause/restart, scrub, or jump to a recorded milestone. Replay is read-only and does not call external integrations or alter the live run. A final report is available only if the run recorded one and playback has reached it. |
+| **Demo Sandbox** | Clearly labeled simulations in a separate sandbox, not proof of a production repair or the six-hour shift. | Use the scenario selector or **Start Guided Demo** to follow the dashboard tour. Try a repair, a blocked verification, or crash recovery; demo controls, reviews, and resets do not affect the live shift. |
+
+**Follow the evidence.** Start at **Operations Overview** for polling, agent activity, and the run's validation status. Open an incident in **Incident Explorer** for its 12-question **Evidence Passport**: distinguish verified checks from AI assessments, missing data, simulated evidence, and human decisions. Use **Recovery Timeline** to check the interrupted stage, resumed checkpoint, and which duplicate side effects were prevented. For a genuine completed shift, verify the saved artifacts independently with `npm run validate:run -- --run runs/<run-id>`; demo and replay playback do not count toward the minimum.
+
+**Run the morning handoff.** In **Morning Report**, start with the executive counts and the **Critical**, **Requires Review**, and **Informational** action tiers. The charts use recorded counts and provide equivalent data tables. The time-saved calculator multiplies verified repairs by your assumed minutes per repair and divides by 60; it is an estimate, not measured savings. Copy the executive summary, export Markdown/JSON/HTML from the currently displayed report, or choose **Print to PDF** and select your browser's PDF destination. Exports keep the mode visible and do not pull in evidence from a different view.
+
+**Nothing auto-merges.** A passing local check and an `OK` pull-request Quality Gate can make a draft PR ready for review; the main-branch Sonar baseline is not a substitute. The dashboard's approval records a human decision. A person still reviews and merges in GitHub.
+
+---
+
 ## Dashboard Screenshots (`DEMO MODE` Preview)
 
-All metrics in the SRE Command Center originate strictly from SQLite (`nightops.sqlite`), persisted `runs/<run-id>/` artifacts, and `reports/morning-report.json`. The screenshots below were captured in Chromium from a real `npm run demo` + Fastify API preview (labeled **`DEMO MODE`**):
+These preview screenshots were captured in Chromium using the labeled `npm run demo` fixture and Fastify API:
 
 ### 1. Operations Overview
 ![Operations Overview showing shift KPIs, 5-agent workflow pipeline, Recharts stage chart, and live activity feed](docs/screenshots/01-operations-overview.png)
@@ -298,7 +316,7 @@ See [docs/SECURITY.md](docs/SECURITY.md) for full details:
 
 - **Allowlisted Repositories Only:** Unlisted repos fail closed (`SECURITY_REJECTED`).
 - **Branch & Merge Locks:** Code strictly enforces `^nightops/fix-[a-z0-9-]+-a[0-9]+$` branches, blocks pushes to `main`/`master`, and implements **zero auto-merge endpoints**.
-- **Credential-Free Child Execution:** Quality Guardian and Tirion run under `LocalSandbox({ inheritEnv: false })`; isolated empty `.npmrc` temp files prevent host config/token reads while parent `GITHUB_TOKEN`, `SONAR_TOKEN`, and LLM keys remain stripped.
+- **Stripped Child Environment:** Quality Guardian and Tirion run under `LocalSandbox({ inheritEnv: false })` with explicitly supplied settings. Verification uses a temporary npm configuration. These controls do not provide an OS sandbox; see [isolation limitations](docs/SECURITY.md#guarantees--isolation-limitations).
 - **Prompt Injection & Blast-Radius Defense:** Untrusted logs/sources are fenced in `<untrusted_repository_data>` delimiters, editable paths reject `.github/**`, `.env*`, `sonar-project.properties`, lockfiles, and secret patterns, and `DiffGuard` blocks `@ts-ignore`, `eslint-disable`, `NOSONAR`, `.skip()`, and oversized diffs.
 - **Fail-Closed Verification:** Any missing, timed-out, `PENDING`, `WARN`, `ERROR`, or `UNAVAILABLE` SonarQube gate blocks PR promotion.
 
@@ -306,11 +324,10 @@ See [docs/SECURITY.md](docs/SECURITY.md) for full details:
 
 ## Verification & Documentation Links
 
-- **GitHub Actions CI:** [`50269135297`](https://github.com/2004Pruthvi/nightops-ai/actions/runs/50269135297) (`success` on `main` commit `1dd7491`)
-- **SonarQube Cloud:** [`2004pruthvi_nightops-ai`](https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai) (`Quality Gate OK`, `0` bugs, `0` vulnerabilities, `0` code smells, `87.4%` coverage)
-- **Live Overnight Evidence:** Pending final `>= 6`-hour run commit under `runs/` and `reports/` (audited via `npm run validate:run`)
-- **Architecture & Rubric:** [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [AGENTS.md](docs/AGENTS.md) · [RECOVERY.md](docs/RECOVERY.md) · [SECURITY.md](docs/SECURITY.md) · [JUDGING.md](docs/JUDGING.md)
-- **Hackathon Deliverables:** [DEMO.md](docs/DEMO.md) · [FEEDBACK.md](docs/FEEDBACK.md) · [SUBMISSION.md](docs/SUBMISSION.md) · [TIRION_PROMPTS.md](docs/TIRION_PROMPTS.md)
+- **Verification:** [Test matrix and coverage policy](docs/TESTING.md) · [GitHub Actions CI](https://github.com/2004Pruthvi/nightops-ai/actions/workflows/ci.yml) · [SonarQube Cloud](https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai). Check the exact commit or PR for current results.
+- **Evidence:** [Passport and run audit](docs/EVIDENCE.md) · [Recovery](docs/RECOVERY.md). A genuine six-hour run must be validated from its recorded artifacts; demo fixtures do not qualify.
+- **Architecture and trust:** [Architecture](docs/ARCHITECTURE.md) · [Agent team](docs/AGENTS.md) · [Security](docs/SECURITY.md) · [Judging rubric](docs/JUDGING.md).
+- **Hackathon deliverables:** [Submission guide](docs/HACKATHON_SUBMISSION.md) · [Submission checklist](docs/SUBMISSION.md) · [Demo and judge guide](docs/DEMO.md) · [Feedback](docs/FEEDBACK.md) · [Tirion prompts](docs/TIRION_PROMPTS.md).
 
 ---
 

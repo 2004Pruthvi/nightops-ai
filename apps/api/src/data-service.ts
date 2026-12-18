@@ -1,9 +1,13 @@
 import { existsSync } from 'node:fs';
 import { buildEvidencePassport } from '@nightops/agents';
 import { NightOpsDatabase, readShiftControl, type IncidentRecord, type StoredCheckpoint } from '@nightops/persistence';
-import { IncidentOutcomeSchema, RecoveryEventSchema, RunEventRecordSchema, ShiftSummarySchema, type ShiftRun, type SonarReport } from '@nightops/shared';
+import { IncidentOutcomeSchema, RecoveryEventSchema, RunEventRecordSchema, ShiftSummarySchema, type ShiftRun } from '@nightops/shared';
 import { agentView } from './agents.js';
+import { averageRepairDuration, incidentFacts, repositories } from './incident-telemetry.js';
+import { integrationStatus } from './integrations.js';
+import { pollTelemetry, schedulerStatus, shiftTelemetry } from './poll-telemetry.js';
 import { readArtifact, readRecords } from './read-artifacts.js';
+import { apiRuntimeConfig } from './runtime-config.js';
 
 export interface DataPaths { dbPath: string; runsDir: string; reportsDir: string; controlPath: string }
 export function withDatabase<T>(path: string, readOnly: boolean, use: (database: NightOpsDatabase | undefined) => T): T {
@@ -13,57 +17,54 @@ export function withDatabase<T>(path: string, readOnly: boolean, use: (database:
 }
 
 const checkpointOrder = (a: StoredCheckpoint, b: StoredCheckpoint) => Date.parse(a.createdAtUtc) - Date.parse(b.createdAtUtc);
+export function shiftEvents(paths: DataPaths, database: NightOpsDatabase | undefined, shift: ShiftRun,
+  incidents = database?.listIncidents(shift.runId) ?? []) {
+  const matches = (event: { runId: string; details?: Record<string, unknown> | undefined }) =>
+    event.runId === shift.runId && (shift.mode === 'DEMO' || event.details?.mode !== 'DEMO');
+  const fileEvents = readRecords(paths.runsDir, `${shift.runId}/events.jsonl`, RunEventRecordSchema)?.filter(matches);
+  return fileEvents?.length ? fileEvents : incidents.flatMap(({ incidentId }) => database?.listIncidentEvents(incidentId) ?? [])
+    .filter(matches).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+}
+
 function runData(paths: DataPaths, database: NightOpsDatabase | undefined) {
   const shift = database?.getLatestShiftRun();
   const incidents = shift && database ? database.listIncidents(shift.runId) : [];
   const checkpoints = incidents.flatMap(({ incidentId }) => database?.listIncidentCheckpoints(incidentId) ?? []).sort(checkpointOrder);
   const runs = incidents.flatMap(({ incidentId }) => database?.listAgentRuns(incidentId) ?? []);
-  const fileEvents = shift && readRecords(paths.runsDir, `${shift.runId}/events.jsonl`, RunEventRecordSchema);
-  const events = fileEvents ? fileEvents.filter((event) => event.runId === shift.runId) : incidents
-    .flatMap(({ incidentId }) => database?.listIncidentEvents(incidentId) ?? []).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  const events = shift ? shiftEvents(paths, database, shift, incidents) : [];
   const control = readShiftControl(paths.controlPath);
-  const agents = agentView(runs, checkpoints, events, control, shift?.status === 'RUNNING');
-  return { shift, incidents, checkpoints, events, control, agents };
+  const scheduler = schedulerStatus(shift, control, events);
+  const agents = agentView(runs, checkpoints, events, control, shift?.status === 'RUNNING', scheduler, incidents);
+  return { shift, incidents, checkpoints, runs, events, control, scheduler, agents };
 }
 
 const gatePriority = ['ERROR', 'WARN', 'PENDING', 'UNAVAILABLE', 'OK'] as const;
-const pollKinds = new Set(['ACTIVE_POLL', 'IDLE_POLL', 'POLL_ERROR']);
-export function overview(paths: DataPaths, database: NightOpsDatabase | undefined) {
-  const { shift, incidents, checkpoints, events, control, agents } = runData(paths, database);
+export function overview(paths: DataPaths, database: NightOpsDatabase | undefined, config = apiRuntimeConfig(), sandbox = false) {
+  const { shift, incidents, checkpoints, runs, events, control, scheduler, agents } = runData(paths, database);
   const summary = shift && readArtifact(paths.runsDir, `${shift.runId}/summary.json`, ShiftSummarySchema);
-  const recorded = summary?.runId === shift?.runId ? summary : undefined;
-  const polls = events.filter((item) => pollKinds.has(item.kind));
-  const lastCheckpoint = checkpoints.at(-1) ?? null;
+  const recorded = summary?.runId === shift?.runId && summary?.mode === shift?.mode ? summary : undefined;
+  const polls = pollTelemetry(events, recorded);
+  const lastCheckpoint = checkpoints.at(-1)?.checkpointId ?? null;
   const stageCounts = new Map<IncidentRecord['currentStage'], number>();
-  const gates = new Set<SonarReport['status']>();
-  let repairsVerified = 0, prsReady = 0, escalations = 0, blockedOrFailed = 0;
-  for (const incident of incidents) {
-    const { currentStage, verificationVerdict } = incident;
-    const passport = database?.getEvidencePassport(incident.incidentId);
-    const outcome = passport?.outcomeStage ?? currentStage;
-    const gate = passport?.sonarReport.status ?? verificationVerdict?.sonarReport?.status;
-    if (gate) gates.add(gate);
-    if (verificationVerdict?.verdict === 'VERIFIED_PR_READY' || outcome === 'PR_READY') repairsVerified++;
-    if ((passport?.nextDeveloperAction.prState ?? verificationVerdict?.prState) === 'READY') prsReady++;
-    if (outcome === 'ESCALATED') escalations++;
-    if (outcome === 'BLOCKED' || outcome === 'FAILED') blockedOrFailed++;
-    stageCounts.set(currentStage, (stageCounts.get(currentStage) ?? 0) + 1);
-  }
-  return { hasData: shift !== undefined, control, shift: shift ? { ...shift,
-    elapsedMs: elapsed(shift), plannedDurationMs: recorded ? recorded.targetDurationMinutes * 60_000 : null,
-    lastCheckpointId: lastCheckpoint?.checkpointId ?? null, lastCycleAtUtc: polls.at(-1)?.timestamp ?? recorded?.lastPollAtUtc ?? null,
-    pollsCompleted: Math.max(polls.length, recorded?.pollCount ?? 0),
-    idleCycles: Math.max(polls.filter((item) => item.kind === 'IDLE_POLL').length, recorded?.idlePollCount ?? 0),
-  } : null, kpis: { incidentsDetected: incidents.length, repairsVerified, prsReady, escalations, blockedOrFailed,
+  const facts = incidents.map((incident) => incidentFacts(database, incident));
+  for (const { currentStage } of incidents) stageCounts.set(currentStage, (stageCounts.get(currentStage) ?? 0) + 1);
+  const verified = facts.filter(({ verified }) => verified);
+  const { github, sonarqube, omega, tirion } = integrationStatus(config, shift?.mode === 'SHIFT' ? events : [], sandbox);
+  return { hasData: shift !== undefined, control, shift: shift ? { ...shift, lastCheckpointId: lastCheckpoint,
+    ...shiftTelemetry(shift, control, scheduler, polls, recorded, config, paths.runsDir),
+  } : null, kpis: { incidentsDetected: incidents.length, repairsVerified: verified.length, prsReady: facts.filter(({ ready }) => ready).length,
+    escalations: facts.filter(({ outcome }) => outcome === 'ESCALATED').length,
+    blockedOrFailed: facts.filter(({ outcome }) => outcome === 'BLOCKED' || outcome === 'FAILED').length,
     recoveriesCount: shift ? database?.listAllRecoveryEvents(shift.runId).length ?? 0 : 0,
     activeAgents: agents.agents.filter((agent) => agent.status === 'ACTIVE').length, totalAgents: agents.agents.length,
-    qualityGateStatus: gatePriority.find((gate) => gates.has(gate)) ?? 'NO_DATA',
-    lastCheckpoint: lastCheckpoint?.checkpointId ?? null }, stageDistribution: Array.from(stageCounts, ([stage, count]) => ({ stage, count })),
+    qualityGateStatus: gatePriority.find((gate) => facts.some((entry) => entry.gate === gate)) ?? 'NO_DATA',
+    lastCheckpoint, repositoriesMonitored: config.NIGHTOPS_ALLOWED_REPOS.length, scansCompleted: polls.pollsCompleted,
+    successfulScans: polls.idleCycles + polls.activeCycles, failedScans: polls.pollErrorsCount,
+    verifiedSuccessRate: incidents.length > 0 ? verified.length / incidents.length : null,
+    averageRepairDurationMs: averageRepairDuration(verified, runs, checkpoints), lastSchedulerCheckpointId: polls.lastSchedulerCheckpointId,
+  }, stageDistribution: Array.from(stageCounts, ([stage, count]) => ({ stage, count })),
+  repositories: repositories(config, facts, events), integrationsSummary: [github, sonarqube, omega, tirion],
   recentEvents: events.slice(-50), agentTopology: agents.agents };
-}
-
-function elapsed(shift: ShiftRun): number {
-  return Math.max(0, (shift.endedAtUtc === null ? Date.now() : Date.parse(shift.endedAtUtc)) - Date.parse(shift.startedAtUtc));
 }
 
 export const agents = (paths: DataPaths, database: NightOpsDatabase | undefined) => runData(paths, database).agents;
@@ -83,7 +84,9 @@ export function incidentDetails(database: NightOpsDatabase, incident: IncidentRe
     sonarIssueKeys, detectedAtUtc, currentStage, input, plan, mode: shift?.mode ?? null,
     attempt: incident.attempt ?? checkpoints.at(-1)?.attempt ?? 0,
     outcome: passport?.outcomeStage ?? null, passport, passportPersisted: persisted !== undefined, checkpoints, agentRuns,
-    recoveryEvents, events: database.listIncidentEvents(incidentId) };
+    recoveryEvents, events: database.listIncidentEvents(incidentId),
+    ...(incident.repairPatch === undefined ? {} : { repairPatch: incident.repairPatch }),
+    ...(incident.verificationVerdict === undefined ? {} : { verificationVerdict: incident.verificationVerdict }) };
 }
 
 export function recovery(paths: DataPaths, database: NightOpsDatabase | undefined) {

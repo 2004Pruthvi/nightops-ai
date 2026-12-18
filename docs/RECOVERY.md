@@ -1,6 +1,6 @@
 # NightOps AI — Crash Recovery & Durable Workflow Specification
 
-Crash resilience is NightOps AI's primary engineering guarantee. The system is designed so an abrupt OS termination (`SIGKILL` on Linux/macOS, `TerminateProcess` / `taskkill /F /T` / terminal close on Windows 11) at **any** point in an incident's lifecycle resumes cleanly from saved progress without repeating completed external actions or creating duplicate branches, commits, or pull requests.
+NightOps AI resumes interrupted work from persisted checkpoints and reconciles recorded side effects before retrying. The recovery tests exercise specific failure boundaries with real child-process termination, temporary Git repositories, and controlled integrations. They are not a guarantee against every host failure or a substitute for a recorded Live Shift recovery.
 
 ---
 
@@ -86,7 +86,12 @@ When `shift:resume` (or `shift:start --recover`) detects any incident in a non-t
 ---
 
 ## 4. Automated Crash-Recovery Test Scenarios (`tests/recovery/`)
-1. **Kill during `INVESTIGATING`:** Sentinel finished and checkpointed; child killed mid-investigation -> restart resumes at `investigator` without re-polling or duplicating incident ID.
-2. **Kill during `REPAIR_STARTED`:** Investigation checkpointed; child killed while Tirion/worktree step runs -> restart reconciles worktree cleanly and resumes repair without recreating incident or re-running Sentinel/Investigator.
-3. **Kill immediately after Draft PR creation (`SONAR_PENDING` pre-checkpoint crash):** Child hits fake GitHub `POST /pulls` (which succeeds on server) and is killed *before* saving the post-PR checkpoint -> restart reconciles via `GET /pulls?head=...`, detects the existing PR, adopts `prNumber`, logs `duplicatesPrevented`, and proceeds to SonarQube polling with **exactly 1 PR created**.
-4. **Kill during `SONAR_PENDING`:** Draft PR exists; child killed while polling SonarQube -> restart resumes polling SonarQube and promotes PR to Ready without recreating PR or re-running Tirion.
+| Suite | Boundary and assertions |
+|---|---|
+| [Two-agent crash](../tests/recovery/two-agent-crash.test.ts) | Kills the worker after Sentinel checkpoints and while the Investigator is pending. Resumes investigation without re-executing Sentinel. |
+| [Remediation crash](../tests/recovery/remediation-crash.test.ts) | Kills the worker during Tirion, after the patch commit, during verification, after draft PR creation, during Sonar polling, and after the PR ready mutation. Uses a local Git repository and mock APIs to check checkpoints, reconciliation, and no duplicate external mutations. |
+| [Briefing crash](../tests/recovery/briefing-crash.test.ts) | Kills the worker after Morning Briefing publishes artifacts but before shift closeout. Resumes closeout, verifies one final closeout, reuses the same stored lesson ID and content, and leaves existing PR receipts unchanged. This is a shift-level event (`morning-briefing.recovered`), not an incident recovery record. |
+| [Repeated crash](../tests/recovery/repeated-crash.test.ts) | Kills the same run during investigation and again after the first patch commit. Checks both recoveries against the original run and checkpoint identities, preserves the existing commit, and verifies no duplicate PR or extra completed agent calls. |
+| [State machine](../tests/recovery/state-machine.test.ts) | Unit assertions for legal retries, blocked verification bypasses, and invalid checkpoint fields. This suite does not kill a process. |
+
+**Page 4 — Recovery Timeline.** Live Shift and Demo Sandbox show saved checkpoints and recovery records from their respective stores, including side-effect journal entries when present. In **Replay Shift**, select a recorded run and scrub or use **Jump to Recovery** when a recovery event is available. The view uses original UTC timestamps and only projects recorded checkpoints and recoveries available at that point. Replay does not expose the live SQLite side-effect journal or execute recovery. Shift-level Morning Briefing recovery is visible as a run-log event, not an invented incident timeline entry.
