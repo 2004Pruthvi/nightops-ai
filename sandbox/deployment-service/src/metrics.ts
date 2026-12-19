@@ -43,3 +43,11 @@ export function calculateDeploymentMetrics(events: readonly DeploymentEvent[]): 
     errorRate: ratio(errors, requests),
   };
 }
+
+export function calculateErrorBudgetRemaining(metrics: DeploymentMetrics, maxErrorRate = 0.05): number | null {
+  if (metrics.errorRate === null) return null;
+  if (!Number.isFinite(maxErrorRate) || maxErrorRate <= 0 || maxErrorRate > 1) {
+    throw new RangeError('Error budget threshold must be in (0, 1]');
+  }
+  return Math.max(0, maxErrorRate - metrics.errorRate);
+}

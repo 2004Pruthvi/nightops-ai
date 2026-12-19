@@ -33,3 +33,12 @@ it.each([
 it('rejects an unsafe aggregate count', () => {
   expect(() => calculateDeploymentMetrics([event({ requests: Number.MAX_SAFE_INTEGER }), event()])).toThrow(RangeError);
 });
+
+import { calculateErrorBudgetRemaining } from '../src/index.js';
+
+it('calculates remaining error budget from traffic error rate', () => {
+  const summary = calculateDeploymentMetrics([event({ requests: 100, errors: 2 })]);
+  expect(calculateErrorBudgetRemaining(summary, 0.05)).toBeCloseTo(0.03, 6);
+  expect(calculateErrorBudgetRemaining(calculateDeploymentMetrics([]))).toBeNull();
+  expect(() => calculateErrorBudgetRemaining(summary, 0)).toThrow(RangeError);
+});
