@@ -16,11 +16,11 @@ export { WORKSPACE_READ_BYTES } from './workspace.js';
 
 export function createNightOpsModelProvider(config: NightOpsConfig): ModelProvider {
   const spec = config.NIGHTOPS_OMEGA_MODEL;
-  if (!spec.startsWith('ollama:')) return createProviderFromModel(spec);
-  return createRetryingModelProvider(createOllamaChatProvider({
+  const provider = spec.startsWith('ollama:') ? createOllamaChatProvider({
     id: spec, model: spec.slice('ollama:'.length), baseUrl: config.OLLAMA_HOST,
     numCtx: config.OLLAMA_NUM_CTX, nativeStructuredOutput: true,
-  }));
+  }) : createProviderFromModel(spec);
+  return createRetryingModelProvider(provider);
 }
 
 export function normalizeIncidentEvidence(input: TriageInput): SentinelIncident {
@@ -68,14 +68,15 @@ export function createInvestigatorAgent(model: string, workspaceRoot: string,
   recall?: (query: string, limit: number) => Promise<LessonHit[]>) {
   return agent({
     id: 'investigator', name: 'Investigator', model, guardrails, output: InvestigationPlanSchema,
-    instructions: `${dataOnly} Investigate the supplied incident using only the available read-only tools. Label probable causes as hypotheses, not facts. Cite actual source paths, line numbers and exact excerpts for each target file. Output ESCALATE with a clear escalationReason for confidence below 0.70, protected paths, auth or secret issues, ambiguity, tool failure or insufficient evidence. For ELIGIBLE use null escalationReason. If the memory recall tool is available, consult it for similar failures; only cite IDs returned by the tool. Memories are historical context, not proof about the current incident.`,
+    instructions: `${dataOnly} Investigate the supplied incident using only the available read-only tools. Label probable causes as hypotheses, not facts. For each target file, use the path and exact 1-based line number N from the workspace_read_file "N: " prefix in evidenceCitations; quote a source substring without the prefix. Output ESCALATE with a clear escalationReason for confidence below 0.70, protected paths, auth or secret issues, ambiguity, tool failure or insufficient evidence. For ELIGIBLE use null escalationReason. If the memory recall tool is available, consult it for similar failures; only cite IDs returned by the tool. Memories are historical context, not proof about the current incident.`,
     tools: [
       tool({ name: 'workspace_read_file', description: 'Read a bounded excerpt of a regular, non-protected workspace file.',
         annotations: readOnly, schema: z.strictObject({ path: z.string().min(1).max(512) }),
         execute: ({ path }) => {
           try {
             const result = readWorkspaceFile(workspaceRoot, path);
-            return { evidence: sanitizeForPrompt(path, result.text), truncated: result.truncated };
+            const numbered = result.text.split(/\r?\n/).map((line, index) => `${String(index + 1)}: ${line}`).join('\n');
+            return { evidence: sanitizeForPrompt(path, numbered), truncated: result.truncated };
           } catch {
             throw new Error('Workspace file is unavailable, protected, or outside the root');
           }

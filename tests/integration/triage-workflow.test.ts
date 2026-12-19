@@ -63,7 +63,7 @@ it('hands normalized evidence to Investigator, journals the workspace read and s
     const journal = await stores.durableTaskJournalStore.list();
     expect(journal.some(({ status }) => status === 'succeeded')).toBe(true);
     expect(JSON.stringify(investigator.requests[0]?.messages)).toContain(incident.incidentId);
-    expect(JSON.stringify(investigator.requests[1]?.messages)).toContain(excerpt);
+    expect(JSON.stringify(investigator.requests[1]?.messages)).toContain('2:   return 1;');
     expect(sentinel.requests[0]?.tools.map(({ name }) => name).sort()).toEqual(['incident_dedupe_lookup', 'normalize_incident_evidence']);
     expect(investigator.requests[0]?.tools.map(({ name }) => name).sort()).toEqual(['git_diff_summary', 'workspace_read_file']);
 
@@ -75,6 +75,36 @@ it('hands normalized evidence to Investigator, journals the workspace read and s
     const log = readFileSync(join(root, 'runs', runId, 'events.jsonl'), 'utf8');
     const events = log.trimEnd().split('\n').map((line) => RunEventRecordSchema.parse(JSON.parse(line)));
     expect(events.at(-1)).toMatchObject({ kind: 'incident.duplicate_prevented', incidentId: incident.incidentId });
+  });
+}, 30_000);
+
+it.each(['after_superstep', 'failed'] as const)('resumes before an empty %s checkpoint left by Sentinel', async (phase) => {
+  await withTriage(failure, [JSON.stringify(eligible(failure))], async ({ coordinator, database, stores, runId, root, sentinel, investigator }) => {
+    const interrupted = new NightOpsTriageCoordinator({ database, stores, runsDir: join(root, 'runs'), investigatorModel: investigator,
+      sentinelModel: scriptedModel({ id: sentinel.id, turns: [new Error('Sentinel interrupted')] }) });
+    await expect(interrupted.run(runId, failure, root)).rejects.toThrow('Triage workflow failed');
+    const [incident] = database.listIncidents();
+    if (!incident) throw new Error('Missing interrupted incident');
+    const record = await stores.workflowRunStore.get(incident.workflowRunId);
+    if (!record) throw new Error('Missing interrupted workflow run');
+    const [resumeCheckpoint, failedCheckpoint] = record.run.checkpoints;
+    if (!resumeCheckpoint || !failedCheckpoint) throw new Error('Missing interrupted workflow checkpoints');
+    expect(record.status).toBe('failed');
+    expect(resumeCheckpoint).toMatchObject({ superstep: 0, nextNodeIds: ['sentinel'] });
+    expect(failedCheckpoint).toMatchObject({ superstep: 1, nextNodeIds: [] });
+    expect(record.run.steps.at(-1)).toMatchObject({ nodeId: 'sentinel', status: 'failed', superstep: 1 });
+    await stores.workflowRunStore.save({ ...record, run: { ...record.run, checkpoints: [resumeCheckpoint, { ...failedCheckpoint, phase }] } });
+
+    const recovery = await coordinator.execute(incident, true);
+    expect(recovery).toMatchObject({ resumedFromCheckpointId: resumeCheckpoint.id, resumedStage: 'INVESTIGATED' });
+    expect(database.getIncident(incident.incidentId)?.currentStage).toBe('INVESTIGATED');
+    expect(sentinel.calls).toBe(1);
+    expect(investigator.calls).toBe(1);
+    const resumed = await stores.workflowRunStore.get(incident.workflowRunId);
+    expect(resumed?.run.steps.map(({ nodeId, status }) => [nodeId, status])).toEqual([
+      ['input', 'succeeded'], ['sentinel', 'succeeded'], ['investigator', 'succeeded'], ['output', 'succeeded'],
+    ]);
+    expect(resumed?.run.checkpoints.map(({ id }) => id)).not.toContain(failedCheckpoint.id);
   });
 }, 30_000);
 
@@ -131,6 +161,16 @@ it('refuses a link that resolves outside the workspace', () => {
     symlinkSync(outside, join(workspace, 'alias'), 'junction');
     expect(() => readWorkspaceFile(workspace, 'alias/file.ts')).toThrow('escapes the root');
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+it('wraps the Google model even when Omega automatic retries are disabled', () => {
+  vi.stubEnv('OMEGA_MODEL_RETRY', 'off');
+  try {
+    const model = 'google:gemini-3.5-flash-lite';
+    const provider = createNightOpsModelProvider(loadNightOpsConfig({ NIGHTOPS_OMEGA_MODEL: model }));
+    expect(provider.id).toBe(model);
+    expect(isRetryingModelProvider(provider)).toBe(true);
+  } finally { vi.unstubAllEnvs(); }
 });
 
 it('uses the retry-wrapped native Ollama transport with configured host and context', async () => {

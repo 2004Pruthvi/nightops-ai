@@ -56,6 +56,10 @@ function modelAnswer(output: JsonValue | ContentPart[] | undefined): unknown {
   }
 }
 
+function selectResumeCheckpoint(record: WorkflowRunRecord): AgentWorkflowCheckpoint {
+  return record.run.checkpoints.findLast((entry) => entry.nextNodeIds.length > 0) ?? workflowRunCheckpoint(record, 'latest');
+}
+
 export class NightOpsTriageCoordinator {
   constructor(private readonly options: TriageOptions) {}
 
@@ -78,7 +82,7 @@ export class NightOpsTriageCoordinator {
     const started = performance.now();
     const detectedAtUtc = new Date().toISOString();
     const record = recovering ? await stores.workflowRunStore.get(incident.workflowRunId) : undefined;
-    const checkpoint = record && record.status !== 'succeeded' ? workflowRunCheckpoint(record, 'latest') : undefined;
+    const checkpoint = record && record.status !== 'succeeded' ? selectResumeCheckpoint(record) : undefined;
     const previousCheckpoints = record && checkpoint ? workflowRunCheckpointsThrough(record, checkpoint) : [];
     const steps = record?.run.steps.filter((step) => checkpoint === undefined || step.superstep <= checkpoint.superstep) ?? [];
     const normalized = normalizeIncidentEvidence(incident.input);
