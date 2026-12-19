@@ -1,0 +1,40 @@
+{
+  "runId": "04431c84-dbbf-48c4-814d-e924c8c1be82",
+  "mode": "SHIFT",
+  "status": "COMPLETED",
+  "startedAtUtc": "2026-12-19T07:23:37.704Z",
+  "endedAtUtc": "2026-12-19T07:47:40.453Z",
+  "targetDurationMinutes": 420,
+  "pollIntervalSeconds": 600,
+  "lastPollAtUtc": null,
+  "pollCount": 0,
+  "idlePollCount": 0,
+  "activePollCount": 0,
+  "regressionChecks": [
+    {
+      "timestamp": "2026-12-19T07:47:39.868Z",
+      "durationMs": 106626,
+      "exitCode": 1,
+      "timedOut": false,
+      "counts": {
+        "passed": 193,
+        "failed": 1,
+        "skipped": 0
+      },
+      "failureKind": "TEST_FAILURE",
+      "diagnosticTail": "3m=>\u001b[39m {\n    \u001b[90m 40|\u001b[39m   const summary = calculateDeploymentMetrics([event({ requests: 100, e…\n    \u001b[90m 41|\u001b[39m   expect(calculateErrorBudgetRemaining(summary, 0.05)).toBeCloseTo(0.0…\n    \u001b[90m   |\u001b[39m                                                        \u001b[31m^\u001b[39m\n    \u001b[90m 42|\u001b[39m   expect(calculateErrorBudgetRemaining(calculateDeploymentMetrics([]))…\n    \u001b[90m 43|\u001b[39m   expect(() => calculateErrorBudgetRemaining(summary, 0)).toThrow(Rang…\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\u001b[22m\u001b[39m"
+    }
+  ],
+  "counts": {
+    "incidentsTotal": 1,
+    "repairsVerified": 1,
+    "recoveryEvents": 1,
+    "agentActions": 5
+  },
+  "incidents": [
+    {
+      "incidentId": "INC-20261219-c0ea1f9342d51fab",
+      "currentStage": "COMPLETED"
+    }
+  ]
+}

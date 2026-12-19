@@ -41,18 +41,23 @@ function timelineByIncident(data: RecoveryView) {
   return groups;
 }
 
-function RecoveryMarker({ recovery }: Readonly<{ recovery: Recovery }>) {
+function RecoveryMarker({ recovery, checkpoint, outcome, effects }: Readonly<{
+  recovery: Recovery; checkpoint: Checkpoint | undefined; outcome: Checkpoint | undefined; effects: JournalEntry[];
+}>) {
   const duplicates = [...new Set(recovery.duplicatesPrevented)];
   const reconciled = [...new Set(recovery.reconciledEffects)];
   return <>
+    <h4>Before Interruption</h4><p>Resumed from checkpoint: <code>{recovery.resumedFromCheckpointId ?? unknown}</code>
+      {checkpoint && <> · {checkpoint.stage} · {time(checkpoint.createdAtUtc)}</>}</p>
+    <h4>Interruption</h4>
     <div className="row"><AlertTriangle size={17} className="bad" aria-hidden="true" />
       <strong>Crash interruption: {recovery.interruptedStage}</strong>
       {recovery.mode === 'DEMO' && <StatusBadge status="DEMO" />}
     </div>
+    <h4>After Restart &amp; Reconciled Effects</h4>
     <div className="recovery-resume">
       <div className="row"><RotateCcw size={16} aria-hidden="true" /><strong>Resumed stage: {recovery.resumedStage}</strong></div>
       <dl className="facts">
-        <dt>Resumed from checkpoint</dt><dd><code>{recovery.resumedFromCheckpointId ?? unknown}</code></dd>
         <dt>Recovery duration</dt><dd>{duration(recovery.recoveryDurationMs)}</dd>
       </dl>
     </div>
@@ -65,6 +70,8 @@ function RecoveryMarker({ recovery }: Readonly<{ recovery: Recovery }>) {
       {reconciled.length ? <ul className="plain-list">{reconciled.map((entry) => <li key={entry}><code>{entry}</code></li>)}</ul>
         : <p className="muted">None recorded.</p>}
     </div>
+    <h4>Final Outcome</h4><p>Recorded terminal checkpoint: {outcome ? `${outcome.stage} · ${time(outcome.createdAtUtc)}` : unknown}</p>
+    {effects.map((entry) => <p key={entry.idempotencyKey}>Journal: <code>{entry.operation}</code> · {entry.status} · {externalId(entry)}</p>)}
   </>;
 }
 
@@ -111,8 +118,12 @@ export function RecoveryTimelinePage({ data, incidents, navigate }: Readonly<Pro
                 <p><code>{checkpoint.checkpointId}</code> · Attempt {checkpoint.attempt}</p>
               </li>
               : <li className="recovery-event recovery-interruption" key={`${recovery.runId}:${at}:${String(index)}`}>
-                <p className="recovery-restart">Restart recorded: <time dateTime={at}>{time(at)}</time></p>
-                <RecoveryMarker recovery={recovery} />
+                <p>Recovery detected: <time dateTime={at}>{time(at)}</time></p>
+                <RecoveryMarker recovery={recovery} checkpoint={data.checkpoints.find(({ incidentId, checkpointId }) => incidentId === id && checkpointId === recovery.resumedFromCheckpointId)}
+                  outcome={entries.slice(index + 1).findLast((entry, offset, later) => entry.checkpoint &&
+                    ['PR_READY', 'BLOCKED', 'ESCALATED', 'FAILED', 'COMPLETED'].includes(entry.checkpoint.stage) &&
+                    !later.slice(0, offset).some((row) => row.recovery))?.checkpoint}
+                  effects={data.journal.filter(({ incidentId, idempotencyKey }) => incidentId === id && recovery.reconciledEffects?.includes(idempotencyKey))} />
               </li>)}
           </ol>
         </section>;

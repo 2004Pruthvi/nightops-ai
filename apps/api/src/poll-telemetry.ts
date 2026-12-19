@@ -1,5 +1,6 @@
 import type { ShiftControl } from '@nightops/persistence';
-import { RegressionCheckRecordSchema, type NightOpsConfig, type RunEventRecord, type ShiftRun, type ShiftSummary } from '@nightops/shared';
+import { RegressionCheckRecordSchema, discoveryTotals, regressionCheckEventFields, summarizeRegressionChecks,
+  type NightOpsConfig, type RunEventRecord, type ShiftRun, type ShiftSummary } from '@nightops/shared';
 import { elapsed, evidenceValidation } from './evidence.js';
 
 export type SchedulerStatus = 'SCANNING' | 'WAITING' | 'PAUSED' | 'STOPPED' | 'COMPLETED' | 'INTERRUPTED' | 'OFFLINE';
@@ -16,9 +17,8 @@ export function schedulerStatus(shift: ShiftRun | undefined, control: ShiftContr
 }
 
 function eventRegressionChecks(events: RunEventRecord[]) {
-  return events.filter(({ kind }) => kind === 'regression.checked').flatMap(({ timestamp, durationMs, details }) => {
-    const check = RegressionCheckRecordSchema.safeParse({ timestamp, durationMs, exitCode: details?.exitCode,
-      timedOut: details?.timedOut, counts: details?.counts });
+  return events.filter(({ kind }) => kind === 'regression.checked').flatMap((event) => {
+    const check = RegressionCheckRecordSchema.safeParse(regressionCheckEventFields(event));
     return check.success ? [check.data] : [];
   });
 }
@@ -36,10 +36,13 @@ export function pollTelemetry(events: RunEventRecord[], summary?: ShiftSummary) 
   const activeCycles = Math.max(polls.filter(({ kind }) => kind === 'ACTIVE_POLL').length, summary?.activePollCount ?? 0);
   const pollErrorsCount = Math.max(polls.filter(({ kind }) => kind === 'POLL_ERROR').length, recordedOnly);
   const epoch = polls.findLast(({ details }) => typeof details?.epochRunId === 'string')?.details?.epochRunId;
+  const recordedChecks = eventRegressionChecks(events);
+  const summaryChecks = summary?.regressionChecks ?? [];
+  const regressionChecks = recordedChecks.length >= summaryChecks.length ? recordedChecks : summaryChecks;
   return { pollsCompleted: Math.max(polls.length, summary?.pollCount ?? 0), idleCycles, activeCycles, pollErrorsCount,
     lastCycleAtUtc: polls.at(-1)?.timestamp ?? summary?.lastPollAtUtc ?? null,
     lastSchedulerCheckpointId: typeof epoch === 'string' ? epoch : null,
-    regressionChecks: summary?.regressionChecks ?? eventRegressionChecks(events) };
+    ...discoveryTotals(polls), regressionChecks, regressionSummary: summarizeRegressionChecks(regressionChecks) };
 }
 
 export function shiftTelemetry(shift: ShiftRun, control: ShiftControl, status: SchedulerStatus, polls: ReturnType<typeof pollTelemetry>,
@@ -47,11 +50,14 @@ export function shiftTelemetry(shift: ShiftRun, control: ShiftControl, status: S
   const pollIntervalSeconds = summary?.pollIntervalSeconds ?? (shift.mode === 'SHIFT' && shift.status === 'RUNNING'
     ? config.NIGHTOPS_POLL_INTERVAL_SECONDS : null);
   const nextCycleAtUtc = shift.status === 'RUNNING' && control.state === 'RUNNING' ? nextCycle(polls.lastCycleAtUtc, pollIntervalSeconds) : null;
-  const passes = polls.regressionChecks.filter(({ exitCode, timedOut }) => exitCode === 0 && !timedOut).length;
-  const last = polls.lastCycleAtUtc === null ? 'No scan timestamp recorded.' : `Last scan: ${polls.lastCycleAtUtc}.`;
+  const { workflowsInspected, sonarIssuesExamined, regressionSummary: { passed, total, timedOut } } = polls;
+  const healthySummary = [
+    `${status}: ${String(config.NIGHTOPS_ALLOWED_REPOS.length)} configured repos, ${String(polls.pollsCompleted)} scans (${String(polls.pollErrorsCount)} poll errors).`,
+    workflowsInspected === null ? null : `Latest recorded discovery: ${String(workflowsInspected)} workflows inspected, ${String(sonarIssuesExamined)} Sonar issues examined.`,
+    total ? `${String(passed)}/${String(total)} regression checks passed; ${String(timedOut)} timed out.` : 'No regression checks recorded.',
+    polls.lastCycleAtUtc === null ? 'No scan timestamp recorded.' : `Last scan: ${polls.lastCycleAtUtc}.`,
+  ].filter(Boolean).join(' ');
   return { ...polls, elapsedMs: elapsed(shift), plannedDurationMs: summary ? summary.targetDurationMinutes * 60_000 : null,
-    pollIntervalSeconds, nextCycleAtUtc, schedulerStatus: status,
-    healthySummary: `${status}: ${String(config.NIGHTOPS_ALLOWED_REPOS.length)} configured repos, ${String(polls.pollsCompleted)} scans ` +
-      `(${String(polls.pollErrorsCount)} poll errors), ${String(passes)}/${String(polls.regressionChecks.length)} regression checks passed. ${last}`,
+    pollIntervalSeconds, nextCycleAtUtc, schedulerStatus: status, healthySummary,
     evidenceValidation: evidenceValidation(runsDir, shift) };
 }

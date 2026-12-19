@@ -17,10 +17,10 @@
 | Phase 4 | Full GitHub Actions + Tirion + SonarQube Closed-Loop Pipeline | **Tirion** | `[x]` Completed |
 | Phase 5 | 5-Agent Team + Living Memory + Evidence Passport | **Tirion** | `[x]` Completed |
 | Phase 6 | Real Process Termination (`SIGKILL` / `taskkill`) & Idempotency Tests | **Tirion** + Pruthvi QA | `[x]` Completed |
-| Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[~]` In Progress (Code Ready — Running `>= 6h` Shift) |
-| Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[x]` Complete (`dist/site/`, 158 unit/int + 2 Playwright E2E) |
-| Phase 9 | Full Test Suite (>=85% Core Coverage) & SonarQube Remediation | **Tirion** + Pruthvi Review | `[x]` Completed (`217` unit/int + `8` recovery + `2` E2E, `90.33%` stmts / `94.45%` lines) |
-| Phase 10 | README, Submission Checklist, Honest Feedback & 3-Min Demo Script | Pruthvi + **Tirion** | `[~]` Docs & Screenshots Ready (Pending Live >=6h Run & Video) |
+| Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[x]` Completed (`runs/6a6eff21-5379-421a-aa54-8021036627b6`, `7.00h`, `42` polls, `validate:run` exit `0`) |
+| Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[x]` Completed (`Live / Replay / Demo`, `Guided Demo`, `8/8` Playwright E2E) |
+| Phase 9 | Full Test Suite (>=85% Core Coverage) & Live E2E Remediation + Recovery | **Tirion** + Pruthvi QA | `[x]` Completed (`27/27` files / `278/278` tests, `88.32%` stmts / `91.94%` lines, live Ready PR `#2` + live `taskkill` recovery `04431c84`) |
+| Phase 10 | Submission Docs, Demo Playbook & Final Review | Pruthvi + **Tirion** | `[x]` Docs, Runbooks & Screenshots Ready (`<= 3m` video recording pending user action) |
 
 ---
 

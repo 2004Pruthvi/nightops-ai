@@ -288,12 +288,17 @@ describe('dashboard views', () => {
     await edit(select('#incident-outcome'), 'PR_READY');
     await click(button(`Inspect ${incident.incidentId}`));
     expect(tab(0).getAttribute('aria-selected')).toBe('true');
+    expect(textMatch('h4', 'Measured Stage Durations').parentElement?.textContent).toContain('Recovery300 ms');
+    await click(tab(7));
+    expect(textMatch('h4', 'After Restart & Reconciled Effects')).toBeDefined();
+    await click(tab(0));
     expect(select('pre[aria-label^="Incident evidence excerpt"]').hasAttribute('tabindex')).toBe(false);
     await key(tab(0), 'Enter');
     await key(tab(0), 'ArrowRight');
     expect(document.activeElement).toBe(tab(1));
     expect(tab(1).getAttribute('aria-selected')).toBe('true');
     expect(tab(1).tabIndex).toBe(0);
+    expect(textMatch('h4', 'Omega Memory Reuse Evidence').parentElement?.textContent).toContain('No recalled memory IDs');
     expect(select('[role="tabpanel"]:not([hidden])').tabIndex).toBe(0);
     expect(document.querySelectorAll('[role="tab"]')).toHaveLength(9);
     await click(tab(3));
@@ -390,6 +395,11 @@ describe('dashboard views', () => {
   it('renders the morning report, safe exports, and validation notes', async () => {
     const data = structuredClone(fixture.report);
     const validation = data.evidenceValidation ?? missing('evidence validation');
+    const report = data.report ?? missing('report');
+    report.executiveSummary = 'Recorded overnight executive summary';
+    report.regressionSummary = { total: 1, passed: 0, failed: 1, timedOut: 1, consecutiveFailures: 1,
+      recoveredAfterFailure: false, lastPassedAtUtc: null, checks: [{ timestamp: report.startedAtUtc, durationMs: 230,
+        exitCode: 1, timedOut: true, counts: null, diagnosticTail: '[REDACTED] test output' }] };
     validation.valid = false;
     validation.errors = ['Missing matching shift closeout event'];
     responses.set('/api/morning-report', data);
@@ -397,6 +407,9 @@ describe('dashboard views', () => {
     expect(select('h1').textContent).toBe('Good morning, Pruthvi. Here is what happened while you were asleep.');
     for (const format of ['Markdown', 'JSON', 'HTML']) expect(button(`Export ${format}`)).toBeDefined();
     expect(body()).toContain('Simulated evidence validation incomplete');
+    expect(body()).toContain('Recorded overnight executive summary');
+    expect(select('table:has(caption)').textContent).toContain('[REDACTED] test output');
+    expect(body()).toContain('Optional What-If Calculator');
     for (const tier of ['Critical', 'Requires Review', 'Informational']) expect(body()).toContain(tier);
     await edit(select('.report-calculator input'), '120');
     expect(select('output').textContent).toBe('2');

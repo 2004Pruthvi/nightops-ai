@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path';
 import { RunLogWriter, type NightOpsDatabase } from '@nightops/persistence';
 import { composeMorningReport, writeMorningReportArtifacts } from '@nightops/reporting';
-import { createRunId, ShiftSummarySchema, type ShiftRun } from '@nightops/shared';
+import { createRunId, redactJsonRecord, ShiftSummarySchema, type ShiftRun } from '@nightops/shared';
 import type { DataPaths } from './data-service.js';
 import { seedSandboxIncident } from './demo-incident.js';
 import { sandboxFixtures, type DemoScenario } from './demo-scenarios.js';
@@ -37,9 +37,10 @@ export function seedSandbox(database: NightOpsDatabase, paths: DataPaths, scenar
     details: { ...details, repository: 'demo/local' } });
 
   const incidents = database.listIncidents(runId).map(({ incidentId, currentStage }) => ({ incidentId, currentStage }));
-  log.writeSummary(ShiftSummarySchema.parse({ ...shift, targetDurationMinutes: 15, pollIntervalSeconds: 15,
+  const summary = ShiftSummarySchema.parse({ ...shift, targetDurationMinutes: 15, pollIntervalSeconds: 15,
     lastPollAtUtc, pollCount: 2, idlePollCount: 1, activePollCount: 1, regressionChecks: [], incidents,
     counts: { incidentsTotal: report.counts.totalIncidents, repairsVerified: report.counts.fixedIncidents, recoveryEvents: report.counts.recoveryEvents,
-      agentActions: log.readEvents().filter(({ agent }) => agent !== undefined).length } }));
+      agentActions: log.readEvents().filter(({ agent }) => agent !== undefined).length } });
+  log.writeSummary(redactJsonRecord(summary));
   return shift;
 }

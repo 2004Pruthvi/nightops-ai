@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { EvidencePassportSchema, IncidentOutcomeSchema } from './evidence-passport.js';
 import { IncidentIdSchema, UtcTimestampSchema } from './incident.js';
 import { IncidentStateSchema } from './state-machine.js';
-import { RecoveryEventSchema, ShiftRunSchema } from './triage.js';
+import { RecoveryEventSchema, RegressionCheckRecordSchema, ShiftRunSchema } from './triage.js';
 
 const count = z.int().nonnegative();
 export const MORNING_HEADLINE = 'Good morning, Pruthvi. Here is what happened while you were asleep.';
@@ -29,6 +29,15 @@ export const MorningReportSchema = ShiftRunSchema.omit({ status: true }).extend(
   readyPullRequests: z.array(z.strictObject({ incidentId: IncidentIdSchema, repository: z.string(),
     number: z.int().positive(), url: z.string() })),
   nextRecommendedActions: z.array(z.strictObject({ incidentId: IncidentIdSchema, checklist: z.array(z.string()) })),
+  executiveSummary: z.string().optional(),
+  monitoringSummary: z.strictObject({ repositories: z.array(z.string()), pollsCompleted: count, idlePolls: count, activePolls: count,
+    pollErrors: count, workflowsInspected: count, jobsInspected: count, sonarIssuesExamined: count,
+    ignoredReasons: z.record(z.string(), count) }).optional(),
+  regressionSummary: z.strictObject({ total: count, passed: count, failed: count, timedOut: count, consecutiveFailures: count,
+    recoveredAfterFailure: z.boolean(), lastPassedAtUtc: UtcTimestampSchema.nullable(), checks: z.array(RegressionCheckRecordSchema) }).optional(),
+  measuredDurationsMs: z.strictObject({ avgDetectToInvestigateMs: count.nullable(), avgRepairMs: count.nullable(),
+    avgVerifyMs: count.nullable(), avgRecoveryMs: count.nullable() }).optional(),
+  shiftRecommendedActions: z.array(z.string()).optional(),
   generatedAtUtc: UtcTimestampSchema,
 });
 

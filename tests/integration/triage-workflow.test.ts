@@ -13,7 +13,7 @@ import { failure } from '../recovery/triage-fixture.js';
 
 const file = 'src/file.ts';
 const excerpt = 'return 1;';
-const readTurn = (path: string): ScriptedTurn => ({ toolCalls: [{ id: 'read-source', name: 'workspace_read_file', arguments: { path } }] });
+const readTurn = (path: string, id = 'read-source'): ScriptedTurn => ({ toolCalls: [{ id, name: 'workspace_read_file', arguments: { path } }] });
 
 function eligible(input: TriageInput): InvestigationPlan {
   return {
@@ -75,6 +75,36 @@ it('hands normalized evidence to Investigator, journals the workspace read and s
     const log = readFileSync(join(root, 'runs', runId, 'events.jsonl'), 'utf8');
     const events = log.trimEnd().split('\n').map((line) => RunEventRecordSchema.parse(JSON.parse(line)));
     expect(events.at(-1)).toMatchObject({ kind: 'incident.duplicate_prevented', incidentId: incident.incidentId });
+  });
+}, 30_000);
+
+it('hints the TypeScript source for a missing ESM import without escalating', async () => {
+  const plan = eligible(failure);
+  const turns = [readTurn('src/file.js', 'read-import'), readTurn(file), JSON.stringify(plan)];
+  await withTriage(failure, turns, async ({ coordinator, runId, root, investigator }) => {
+    const incident = await coordinator.run(runId, failure, root);
+    expect(incident.currentStage).toBe('INVESTIGATED');
+    expect(incident.plan).toMatchObject({ repairEligibility: 'ELIGIBLE', evidenceCitations: plan.evidenceCitations });
+    const hint = JSON.stringify(investigator.requests[1]?.messages);
+    expect(hint).toContain("TypeScript ESM import 'src/file.js' is not on disk; call workspace_read_file on 'src/file.ts'");
+    expect(hint).not.toContain('2:   return 1;');
+    expect(JSON.stringify(investigator.requests[2]?.messages)).toContain('2:   return 1;');
+  });
+}, 30_000);
+
+it.each(['src/missing.ts', 'src/missing.js', 'src/file.js', 'alias/file.js'])('escalates when %s cannot be read or safely redirected', async (path) => {
+  await withTriage(failure, [readTurn(path), JSON.stringify(eligible(failure))], async ({ coordinator, runId, root, investigator }) => {
+    mkdirSync(join(root, 'src/file.js'));
+    const protectedDir = join(root, 'node_modules');
+    mkdirSync(protectedDir);
+    writeFileSync(join(protectedDir, 'file.ts'), 'not readable');
+    symlinkSync(protectedDir, join(root, 'alias'), 'junction');
+    const incident = await coordinator.run(runId, failure, root);
+    expect(incident.currentStage).toBe('ESCALATED');
+    expect(incident.plan?.escalationReason).toBe('A workspace evidence tool failed or rejected a path');
+    const messages = JSON.stringify(investigator.requests[1]?.messages);
+    expect(messages).toContain('Workspace file is unavailable, protected, or outside the root');
+    expect(messages).not.toContain('TypeScript ESM import');
   });
 }, 30_000);
 

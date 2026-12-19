@@ -31,6 +31,8 @@ export const NightOpsConfigSchema = z.object({
   NIGHTOPS_DB_PATH: nonEmpty.default('.nightops/nightops.sqlite'),
   NIGHTOPS_SHIFT_DURATION_MINUTES: integer('420', 1),
   NIGHTOPS_POLL_INTERVAL_SECONDS: integer('600', 1),
+  NIGHTOPS_REGRESSION_TIMEOUT_MS: integer('240000', 10_000, 900_000),
+  NIGHTOPS_SONAR_TIMEOUT_MS: integer('480000', 5_000, 900_000),
   NIGHTOPS_MAX_REPAIR_RETRIES: integer('2', 0, 2),
   NIGHTOPS_MAX_CHANGED_FILES: integer('5', 1),
   NIGHTOPS_MAX_DIFF_LINES: integer('250', 1),

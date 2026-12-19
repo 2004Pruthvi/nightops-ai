@@ -29,7 +29,36 @@ it('reuses a draft and only uses GraphQL to mark it Ready', async () => {
   const target = fetch.mock.calls[2]?.[0];
   expect(target === undefined ? undefined : fetchUrl(target)).toMatch(/\/graphql$/);
   expect(fetch.mock.calls[2]?.[1]?.body).toContain('markPullRequestReadyForReview');
-  expect(Object.getOwnPropertyNames(GitHubClient.prototype).some((name) => name.toLowerCase().includes('merge'))).toBe(false);
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => fetchUrl(url))).toEqual(['https://api.github.com/graphql']);
+});
+
+it('reads the GitHub Actions merge SHA without changing the draft PR contract', async () => {
+  const mergeSha = 'b'.repeat(40);
+  const pull = { ...raw, merge_commit_sha: mergeSha };
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json(pull)).mockResolvedValueOnce(Response.json([pull]));
+  const client = new GitHubClient({ allowedRepos: [repo], fetch });
+  await expect(client.getPullRequestMergeSha(repo, 1)).resolves.toBe(mergeSha);
+  const target = fetch.mock.calls[0]?.[0];
+  expect(target === undefined ? undefined : fetchUrl(target)).toBe(`https://api.github.com/repos/${repo}/pulls/1`);
+  expect(fetch.mock.calls[0]?.[1]?.method ?? 'GET').toBe('GET');
+  await expect(client.findPullRequestByBranch(repo, branchName)).resolves.toEqual({
+    number: 1, nodeId: 'node', url: raw.html_url, branchName, headSha: sha, draft: true, state: 'open',
+  });
+});
+
+it.each([
+  ['omitted', () => Response.json(raw)],
+  ['null', () => Response.json({ ...raw, merge_commit_sha: null })],
+  ['invalid', () => Response.json({ ...raw, merge_commit_sha: 'HEAD' })],
+  ['wrong PR', () => Response.json({ ...raw, number: 2, merge_commit_sha: sha })],
+  ['unavailable', () => new Response(null, { status: 503 })],
+] as const)('ignores a %s merge SHA', async (_label, response) => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(() => Promise.resolve(response()));
+  const client = new GitHubClient({ allowedRepos: [repo], fetch });
+  await expect(client.getPullRequestMergeSha(repo, 1)).resolves.toBeUndefined();
+  await expect(client.getPullRequestMergeSha('other/repo', 1)).resolves.toBeUndefined();
+  await expect(client.getPullRequestMergeSha(repo, 0)).resolves.toBeUndefined();
+  expect(fetch).toHaveBeenCalledOnce();
 });
 
 it.each([[401, {}, /unauthorized/], [403, { 'x-ratelimit-remaining': '0' }, /rate limit/], [429, { 'retry-after': '3' }, /retry after 3/]] as const)(

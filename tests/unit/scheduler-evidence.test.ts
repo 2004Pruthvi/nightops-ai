@@ -6,7 +6,7 @@ import { normalizeIncidentEvidence } from '@nightops/agents';
 import { GitHubClient, SonarQubeClient } from '@nightops/integrations';
 import { NightOpsDatabase, RunLogWriter, openOmegaWorkflowStores, writeShiftControl } from '@nightops/persistence';
 import { validateRunEvidence } from '@nightops/reporting';
-import { createRunId, loadNightOpsConfig, type ShiftSummary } from '@nightops/shared';
+import { createRunId, loadNightOpsConfig, redactJsonRecord, type ShiftSummary } from '@nightops/shared';
 import { NightOpsShiftScheduler, discoverRepositoryFailures } from '@nightops/workflows';
 import { expect, it, vi } from 'vitest';
 import { failure } from '../recovery/triage-fixture.js';
@@ -21,7 +21,8 @@ it('persists Omega epochs, logs honest poll results, interrupts, and resumes the
     const controller = new AbortController();
     const incident = normalizeIncidentEvidence(failure);
     let polls = 0;
-    const runRegressionCheck = vi.fn(() => Promise.resolve({ exitCode: 0, counts: { passed: 1, failed: 0, skipped: 0 } }));
+    const runRegressionCheck = vi.fn(() => Promise.resolve({ exitCode: 1, timedOut: true, counts: null,
+      diagnosticTail: 'Runner timed out while using Bearer synthetic_regression_fixture' }));
     const options = { database, stores, runsDir, reportsDir: join(root, 'reports'), pollIntervalSeconds: 0.002,
       runRegressionCheck, regressionEveryCycles: 1, runPipeline: (runId: string) => {
         database.upsertIncident(incident, { runId, input: failure, workflowRunId: 'workflow', workspaceRoot: root });
@@ -40,6 +41,12 @@ it('persists Omega epochs, logs honest poll results, interrupts, and resumes the
     expect(runRegressionCheck).toHaveBeenCalledTimes(3);
     expect(resumed.regressionChecks).toHaveLength(3);
     const run = new RunLogWriter(runsDir, resumed.runId, 'SHIFT');
+    const diagnostic = { failureKind: 'TIMEOUT', diagnosticTail: 'Runner timed out while using [REDACTED]' };
+    expect(resumed.regressionChecks[0]).toMatchObject(diagnostic);
+    const events = run.readEvents();
+    expect(events.find(({ kind }) => kind === 'regression.checked')?.details).toMatchObject(diagnostic);
+    expect(events.find(({ kind }) => kind === 'IDLE_POLL')?.details?.nextCycleAtUtc).toBeTypeOf('string');
+    expect(events.findLast(({ kind }) => kind === 'IDLE_POLL')?.details?.nextCycleAtUtc).toBeUndefined();
     const mirrorPath = join(runsDir, 'night-shift.log');
     run.writeEvent({ runId: run.runId, timestamp: new Date().toISOString(), kind: 'observability.test', error: 'Bearer synthetic_fixture_secret' });
     const mirror = readFileSync(mirrorPath, 'utf8');
@@ -118,6 +125,8 @@ it('polls only allowlisted repositories, bounds and redacts CI evidence, and sep
     const sonar = new SonarQubeClient({ organization: 'org', projectKey: 'org_repo', fetch: fetcher });
     const poll = () => discoverRepositoryFailures({ config, database, github, sonar, workspaceRoot: root, maxRunsPerRepo: 1 });
     const result = await poll();
+    expect(result.telemetry).toEqual({ repositoriesInspected: 3, workflowsInspected: 1, jobsInspected: 1, sonarIssuesExamined: 2,
+      candidatesDiscovered: 2, eligibleIncidents: 2, ignoredReasons: {} });
     expect(result.failures.map(({ input }) => input.failureCategory)).toEqual(['CI_TEST_FAILURE', 'SONAR_ISSUE']);
     const evidence = result.failures[0]?.input.evidence[0] ?? '';
     expect(evidence).toMatch(/^(?:Compiling workspace\n)+Assertion failed \[REDACTED\]\n$/);
@@ -131,7 +140,14 @@ it('polls only allowlisted repositories, bounds and redacts CI evidence, and sep
     for (const { input, workspaceRoot } of result.failures) {
       database.upsertIncident(normalizeIncidentEvidence(input), { runId, input, workspaceRoot, workflowRunId: input.failureCategory });
     }
-    expect((await poll()).failures).toEqual([]);
+    const duplicate = await poll();
+    expect(duplicate.failures).toEqual([]);
+    expect(duplicate.telemetry?.ignoredReasons).toEqual({ already_processed: 2 });
+    const inadmissible = await discoverRepositoryFailures({ config, database, workspaceRoot: root, admit: () => false, github: {
+      listFailedWorkflowRuns: async (repo) => (await github.listFailedWorkflowRuns(repo)).flatMap((run) => [run, { ...run, event: 'pull_request' }]),
+      getWorkflowRunJobs: github.getWorkflowRunJobs.bind(github), getJobLogs: github.getJobLogs.bind(github),
+    } });
+    expect(inadmissible.telemetry?.ignoredReasons).toEqual({ non_matching_head: 1, pull_request_event: 1 });
   } finally { database.close(); rmSync(root, { recursive: true, force: true }); }
 }, 30_000);
 
@@ -148,7 +164,7 @@ it('audits elapsed time, modes, chronology, malformed JSONL, credentials and CLI
     const path = join(log.directory, 'events.jsonl');
     const events = ['shift.started', 'IDLE_POLL', 'shift.completed'].map((kind, index) => JSON.stringify({ runId: log.runId,
       timestamp: index === 0 ? startedAtUtc : endedAtUtc, kind }));
-    log.writeSummary(summary);
+    log.writeSummary(redactJsonRecord(summary));
     writeFileSync(path, events.join('\n'));
     writeFileSync(join(log.directory, 'morning-report.md'), '# Morning report');
     expect(validateRunEvidence(log.directory, { now })).toMatchObject({ valid: true, elapsedHours: 6, counts: { pollCount: 1, idlePollCount: 1 } });
@@ -156,10 +172,10 @@ it('audits elapsed time, modes, chronology, malformed JSONL, credentials and CLI
     const cli = (...args: string[]) => spawnSync(process.execPath, ['--import', 'tsx', 'scripts/validate-run-evidence.ts', ...args], { encoding: 'utf8' });
     expect(cli('--run', log.directory, '--json').status).toBe(0);
     expect(cli('--min-hours', '-1').status).toBe(2);
-    log.writeSummary({ ...summary, mode: 'DEMO' });
+    log.writeSummary(redactJsonRecord({ ...summary, mode: 'DEMO' }));
     expect(validateRunEvidence(log.directory, { now }).errors.join()).toContain('DEMO');
     expect(validateRunEvidence(log.directory, { now, allowDemo: true }).valid).toBe(true);
-    log.writeSummary(summary);
+    log.writeSummary(redactJsonRecord(summary));
     for (const [contents, expected] of [[events.slice().reverse().join('\n'), 'Backwards'],
       [events.join('\n').replaceAll(endedAtUtc, '2027-01-01T00:00:00.000Z'), 'Future'],
       [`${events.join('\n')}\n{`, 'Malformed JSON'], [`${events.join('\n')}\nghp_fixture_leak`, 'Unredacted credentials']] as const) {

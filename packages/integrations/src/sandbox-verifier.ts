@@ -57,7 +57,7 @@ export class SandboxVerificationRunner {
     if (!this.commands.some(({ name }) => name === 'test') || new Set(this.commands.map(({ name }) => name)).size !== this.commands.length) {
       throw new Error('Verification requires unique command names including test');
     }
-    this.timeout = deadlineMs(options.timeoutMs ?? 360_000);
+    this.timeout = deadlineMs(options.timeoutMs ?? 480_000);
   }
 
   async run(worktreePath: string, phase: 'before' | 'after'): Promise<VerificationCheckSummary[]> {

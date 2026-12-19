@@ -3,17 +3,22 @@ import { DurableRunController, DurableRunDueTaskScheduler, OmegaRuntime, planOme
   runDueOmegaDurableTaskSchedules, type AgentSpec, type DurableRunRecord, type OmegaDurableTaskSchedule } from '@future-agi/omega-core';
 import { readShiftControl, RunLogWriter, type NightOpsDatabase, type OmegaWorkflowStores } from '@nightops/persistence';
 import { composeMorningReport, writeMorningReportArtifacts } from '@nightops/reporting';
-import { RegressionCheckRecordSchema, ShiftSummarySchema, createRunId, redactJsonRecord, redactSecrets,
-  type RecoveryEvent, type RunEventRecord, type ShiftRun, type ShiftSummary, type TestCounts } from '@nightops/shared';
+import { RegressionCheckRecordSchema, ShiftSummarySchema, createRunId, redactJsonRecord, redactSecrets, regressionCheckEventFields,
+  type RecoveryEvent, type RegressionCheckRecord, type RunEventRecord, type ShiftRun, type ShiftSummary, type TestCounts } from '@nightops/shared';
 import type { DiscoveryResult } from './discovery.js';
 import type { PipelineFailure } from './full-pipeline.js';
 
-export interface RegressionResult { exitCode: number; counts: TestCounts | null; timedOut?: boolean }
+export interface RegressionResult extends Pick<RegressionCheckRecord, 'failureKind' | 'diagnosticTail'> {
+  exitCode: number;
+  counts: TestCounts | null;
+  timedOut?: boolean;
+}
 export interface ShiftSchedulerOptions {
   database: NightOpsDatabase;
   stores: Pick<OmegaWorkflowStores, 'durableRunStore'>;
   runsDir: string;
   reportsDir?: string;
+  repositories?: readonly string[] | undefined;
   controlPath?: string;
   discover: () => Promise<DiscoveryResult>;
   runPipeline: (runId: string, failures: readonly PipelineFailure[], signal?: AbortSignal) => Promise<unknown>;
@@ -35,6 +40,7 @@ const task: AgentSpec = { id: taskId, name: 'NightOps poll', instructions: 'Host
 const staleMs = 30_000;
 const polling = new Set(['IDLE_POLL', 'ACTIVE_POLL', 'POLL_ERROR']);
 const message = (error: unknown) => redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 2_048);
+type PollResult = { active: boolean; errors: boolean; telemetry?: DiscoveryResult['telemetry'] };
 
 export class NightOpsShiftScheduler {
   private readonly now: () => Date;
@@ -112,7 +118,7 @@ export class NightOpsShiftScheduler {
           epoch = (await this.controller.store.list('queued')).find((entry) => entry.metadata?.durableTaskScheduleRunKey === key && entry.metadata?.shiftId === shift.runId);
         }
         if (!epoch) throw new Error('Due shift epoch was not queued');
-        await this.executeEpoch(log, epoch);
+        await this.executeEpoch(log, epoch, deadline, cycle + 1 < this.limit);
         cycle++;
         if (this.controlState() === 'RUNNING' && (summary.pollCount + 1) % this.regressionCadence === 0 && !signal?.aborted) {
           await this.regression(log, summary.pollCount + 1);
@@ -167,7 +173,7 @@ export class NightOpsShiftScheduler {
     return records.find((entry) => entry.status === 'queued');
   }
 
-  private async executeEpoch(log: RunLogWriter, epoch: DurableRunRecord): Promise<void> {
+  private async executeEpoch(log: RunLogWriter, epoch: DurableRunRecord, deadline: number, hasMoreCycles: boolean): Promise<void> {
     // A poll is deterministic host work. Claim the Omega run explicitly rather than giving a model control of scheduling.
     const claimed = await this.controller.claim(epoch.id);
     const started = performance.now();
@@ -179,9 +185,15 @@ export class NightOpsShiftScheduler {
     try {
       this.event(log, 'poll.started', { stage: 'POLL', action: 'poll', details: { epochRunId: claimed.id } });
       const result = await this.work(log, true);
-      const kind = result.active ? 'ACTIVE_POLL' : result.errors ? 'POLL_ERROR' : 'IDLE_POLL';
-      this.event(log, kind, { stage: 'POLL', action: 'poll', result: result.active ? 'ACTIVE' : result.errors ? 'ERROR' : 'IDLE',
-        durationMs: Math.round(performance.now() - started), details: { epochRunId: claimed.id } });
+      const status = result.active ? 'ACTIVE' : result.errors ? 'ERROR' : 'IDLE';
+      const kind = status === 'ERROR' ? 'POLL_ERROR' : `${status}_POLL`;
+      const completedAt = this.now();
+      const next = completedAt.getTime() + Math.ceil(this.pollSeconds * 1_000);
+      const nextCycleAtUtc = hasMoreCycles && next < deadline && !this.options.signal?.aborted && this.controlState() === 'RUNNING'
+        ? new Date(next).toISOString() : undefined;
+      log.writeEvent({ runId: log.runId, timestamp: completedAt.toISOString(), kind, stage: 'POLL', action: 'poll', result: status,
+        durationMs: Math.round(performance.now() - started), details: { epochRunId: claimed.id,
+          ...(result.telemetry ? { telemetry: result.telemetry } : {}), ...(nextCycleAtUtc ? { nextCycleAtUtc } : {}) } });
       await this.controller.complete(claimed.id, { id: claimed.id, traceId: claimed.traceId, agentId: taskId,
         sessionId: claimed.sessionId, content: kind, messages: [], toolResults: [], learningItems: [], memoriesWritten: [] });
     } catch (error) {
@@ -197,14 +209,14 @@ export class NightOpsShiftScheduler {
     return this.options.database.listIncidents(runId).some(({ currentStage }) => currentStage !== 'COMPLETED');
   }
 
-  private async work(log: RunLogWriter, discover: boolean): Promise<{ active: boolean; errors: boolean }> {
+  private async work(log: RunLogWriter, discover: boolean): Promise<PollResult> {
     const { signal, reconcile, runPipeline } = this.options;
     if (this.controlState() !== 'RUNNING') return { active: false, errors: false };
     const existing = this.hasWork(log.runId);
     const recovered = existing ? await reconcile?.(log.runId, signal) : undefined;
     signal?.throwIfAborted();
     if (this.controlState() !== 'RUNNING') return { active: false, errors: false };
-    const { failures, pollErrors, successfulSources } = discover ? await this.options.discover() : { failures: [], pollErrors: [] };
+    const { failures, pollErrors, successfulSources, telemetry } = discover ? await this.options.discover() : { failures: [], pollErrors: [] };
     signal?.throwIfAborted();
     for (const { repository, source, error } of pollErrors) this.event(log, 'poll.source_error', { stage: 'DISCOVERY', action: source,
       result: 'ERROR', error, details: { repository } });
@@ -216,7 +228,7 @@ export class NightOpsShiftScheduler {
       this.snapshot(log);
       this.report(log);
     }
-    return { active, errors: pollErrors.length > 0 };
+    return { active, errors: pollErrors.length > 0, telemetry };
   }
 
   private async regression(log: RunLogWriter, pollCount: number): Promise<void> {
@@ -231,9 +243,13 @@ export class NightOpsShiftScheduler {
       result = { exitCode: 1, counts: null };
       error = message(cause);
     }
+    const { exitCode, counts, timedOut = false, diagnosticTail } = result;
+    const passed = exitCode === 0 && !timedOut;
+    const failureKind = result.failureKind ?? (timedOut ? 'TIMEOUT' : passed ? 'NONE' : 'TEST_FAILURE');
     this.event(log, 'regression.checked', { stage: 'REGRESSION', action: 'regression-check', error,
-      result: result.exitCode === 0 && !result.timedOut ? 'PASSED' : 'FAILED', durationMs: Math.round(performance.now() - started),
-      details: { exitCode: result.exitCode, timedOut: result.timedOut ?? false, counts: result.counts, pollCount } });
+      result: passed ? 'PASSED' : 'FAILED', durationMs: Math.round(performance.now() - started),
+      details: { exitCode, timedOut, counts, pollCount, failureKind,
+        ...(diagnosticTail === undefined ? {} : { diagnosticTail: redactSecrets(diagnosticTail).slice(-1_024) }) } });
   }
 
   private finish(log: RunLogWriter, shift: ShiftRun, status: 'COMPLETED' | 'INTERRUPTED', error?: string): ShiftSummary {
@@ -257,8 +273,8 @@ export class NightOpsShiftScheduler {
   }
 
   private report(log: RunLogWriter, endingAt?: string): void {
-    const { database, reportsDir = 'reports' } = this.options;
-    const report = composeMorningReport(database, log.runId, this.now(), endingAt);
+    const { database, reportsDir = 'reports', runsDir, repositories } = this.options;
+    const report = composeMorningReport(database, log.runId, this.now(), endingAt, { runsDir, repositories });
     writeMorningReportArtifacts({ report, reportsDir, runDirectory: log.directory });
   }
 
@@ -270,8 +286,8 @@ export class NightOpsShiftScheduler {
     const summary = ShiftSummarySchema.parse({ ...shift, targetDurationMinutes: this.duration, pollIntervalSeconds: this.pollSeconds,
       lastPollAtUtc: polls.at(-1)?.timestamp ?? null, pollCount: polls.length, idlePollCount: polls.filter(({ kind }) => kind === 'IDLE_POLL').length,
       activePollCount: polls.filter(({ kind }) => kind === 'ACTIVE_POLL').length, incidents,
-      regressionChecks: events.filter(({ kind }) => kind === 'regression.checked').map(({ timestamp, durationMs, details }) =>
-        RegressionCheckRecordSchema.parse({ timestamp, durationMs, exitCode: details?.exitCode, timedOut: details?.timedOut, counts: details?.counts })),
+      regressionChecks: events.filter(({ kind }) => kind === 'regression.checked').map((event) =>
+        RegressionCheckRecordSchema.parse(regressionCheckEventFields(event))),
       counts: { incidentsTotal: incidents.length, repairsVerified: database.listEvidencePassports(shift.runId).filter(({ outcomeStage }) => outcomeStage === 'PR_READY').length,
         recoveryEvents: database.listRecoveryEvents(shift.runId).length, agentActions: events.filter(({ agent }) => agent !== undefined).length } });
     log.writeSummary(redactJsonRecord(summary));

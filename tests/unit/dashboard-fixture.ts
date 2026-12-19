@@ -158,7 +158,9 @@ export function dashboardFixture(): DashboardFixture {
   const shift: NonNullable<Overview['shift']> = { runId, mode: 'DEMO', status: 'COMPLETED', startedAtUtc, endedAtUtc,
     elapsedMs: Date.parse(endedAtUtc) - Date.parse(startedAtUtc), plannedDurationMs: null, lastCheckpointId: checkpointId,
     lastCycleAtUtc: null, pollsCompleted: 0, idleCycles: 0, activeCycles: 0, pollErrorsCount: 0, pollIntervalSeconds: null,
-    nextCycleAtUtc: null, regressionChecks: [], lastSchedulerCheckpointId: null, schedulerStatus: 'COMPLETED', healthySummary: 'Completed',
+    nextCycleAtUtc: null, workflowsInspected: null, jobsInspected: null, sonarIssuesExamined: null, ignoredReasons: null,
+    regressionChecks: [], regressionSummary: { total: 0, passed: 0, failed: 0, timedOut: 0, consecutiveFailures: 0,
+      recoveredAfterFailure: false, lastPassedAtUtc: null }, lastSchedulerCheckpointId: null, schedulerStatus: 'COMPLETED', healthySummary: 'Completed',
     evidenceValidation: { valid: false, errors: [], elapsedMs: 0, elapsedHours: 0, counts: null, actualElapsedMs: 0,
       meetsMinimumSixHours: false, mode: 'DEMO', validationPhase: 'INVALID' } };
   const overview: Overview = {

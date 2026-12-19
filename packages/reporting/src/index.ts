@@ -1,14 +1,41 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { NightOpsDatabase } from '@nightops/persistence';
+import type { IncidentRecord, NightOpsDatabase } from '@nightops/persistence';
+import { buildShiftHealthReportData, summarizeShift } from './shift-health.js';
 import { MORNING_HEADLINE, MorningReportSchema, redactJsonRecord, type MorningReport } from '@nightops/shared';
 import { renderMorningReportHtml, renderMorningReportMarkdown } from './render.js';
 
 export { renderMorningReportHtml, renderMorningReportMarkdown };
 export { validateRunEvidence, RunEvidenceValidationSchema, type RunEvidenceOptions, type RunEvidenceValidation } from './evidence-validator.js';
 
-export function composeMorningReport(database: NightOpsDatabase, runId: string, generatedAt = new Date(), endingAt?: string): MorningReport {
+export { buildShiftHealthReportData, summarizeShift };
+
+function average(samples: readonly number[]): number | null {
+  const valid = samples.filter((value) => Number.isFinite(value) && value >= 0);
+  return valid.length ? Math.round(valid.reduce((total, value) => total + value, 0) / valid.length) : null;
+}
+
+function measuredDurations(database: NightOpsDatabase, incidents: readonly IncidentRecord[], recovery: MorningReport['recoveryEvents']) {
+  const detection: number[] = [];
+  const repair: number[] = [];
+  const verification: number[] = [];
+  for (const { incidentId, detectedAtUtc } of incidents) {
+    const records = database.listAgentRuns(incidentId).filter(({ status }) => status !== 'skipped');
+    const investigations = records.filter(({ agent }) => agent === 'investigator').map(({ startedAtUtc }) => Date.parse(startedAtUtc));
+    if (investigations.length) detection.push(Math.min(...investigations) - Date.parse(detectedAtUtc));
+    for (const { agent, startedAtUtc, endedAtUtc } of records) {
+      const elapsed = Date.parse(endedAtUtc) - Date.parse(startedAtUtc);
+      if (agent === 'repair-engineer') repair.push(elapsed);
+      if (agent === 'quality-guardian') verification.push(elapsed);
+    }
+  }
+  return { avgDetectToInvestigateMs: average(detection), avgRepairMs: average(repair), avgVerifyMs: average(verification),
+    avgRecoveryMs: average(recovery.map(({ recoveryDurationMs }) => recoveryDurationMs)) };
+}
+
+export function composeMorningReport(database: NightOpsDatabase, runId: string, generatedAt = new Date(), endingAt?: string,
+  context?: { runsDir?: string | undefined; repositories?: readonly string[] | undefined }): MorningReport {
   const shift = database.getShiftRun(runId);
   if (!shift) throw new Error('Cannot report on an unknown shift');
   const { mode, startedAtUtc } = shift;
@@ -33,10 +60,13 @@ export function composeMorningReport(database: NightOpsDatabase, runId: string, 
     } else unresolvedIncidents.push(summary);
   }
   const recoveryEvents = database.listAllRecoveryEvents(runId);
+  const counts = { totalIncidents: incidents.length, fixedIncidents: fixedIncidents.length, unresolvedIncidents: unresolvedIncidents.length,
+    inProgressIncidents: inProgressIncidents.length, readyPullRequests: readyPullRequests.length, recoveryEvents: recoveryEvents.length };
+  const health = buildShiftHealthReportData({ runId, mode, ...context });
   return MorningReportSchema.parse({ runId, mode, startedAtUtc, endedAtUtc, headline: MORNING_HEADLINE,
-    durationMs: endedAtUtc === null ? null : Date.parse(endedAtUtc) - Date.parse(startedAtUtc),
-    counts: { totalIncidents: incidents.length, fixedIncidents: fixedIncidents.length, unresolvedIncidents: unresolvedIncidents.length,
-      inProgressIncidents: inProgressIncidents.length, readyPullRequests: readyPullRequests.length, recoveryEvents: recoveryEvents.length },
+    durationMs: endedAtUtc === null ? null : Date.parse(endedAtUtc) - Date.parse(startedAtUtc), counts,
+    ...(context ? { ...health, executiveSummary: summarizeShift(counts, health),
+      measuredDurationsMs: measuredDurations(database, incidents, recoveryEvents) } : {}),
     fixedIncidents, unresolvedIncidents, inProgressIncidents, readyPullRequests, recoveryEvents,
     qualityGates: passports.map(({ incidentId, sonarReport }) => ({ incidentId, ...sonarReport })),
     nextRecommendedActions: passports.map(({ incidentId, nextDeveloperAction }) => ({ incidentId, checklist: nextDeveloperAction.checklist })),

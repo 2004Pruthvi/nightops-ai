@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { buildEvidencePassport, normalizeIncidentEvidence } from '@nightops/agents';
 import { NightOpsDatabase, NightOpsLessonMemory, RunLogWriter } from '@nightops/persistence';
-import { composeMorningReport, writeMorningReportArtifacts } from '@nightops/reporting';
+import { composeMorningReport, renderMorningReportHtml, renderMorningReportMarkdown, writeMorningReportArtifacts } from '@nightops/reporting';
 import { createRunId, EvidencePassportSchema, MorningReportSchema, type ShiftRun } from '@nightops/shared';
 import { expect, it } from 'vitest';
 import { failure } from '../recovery/triage-fixture.js';
@@ -46,6 +46,28 @@ it('recalls redacted lessons and persists explicit associations across a reopen'
       await expect(reopened.recallSimilarLessons('deploy assertion', 2, 'SHIFT')).resolves.toEqual([]);
     } finally { reopened.close(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+it('reports two legacy regression timeouts during idle monitoring without rewriting the run', () => {
+  const runsDir = 'runs';
+  const runId = '6a6eff21-5379-421a-aa54-8021036627b6';
+  const database = new NightOpsDatabase(':memory:');
+  try {
+    database.createShiftRun({ runId, mode: 'SHIFT', status: 'COMPLETED', startedAtUtc: '2026-12-18T11:56:53.854Z',
+      endedAtUtc: '2026-12-18T18:56:53.873Z' });
+    const report = composeMorningReport(database, runId, new Date(), undefined, { runsDir, repositories: ['org/repo'] });
+    expect(report.monitoringSummary).toMatchObject({ pollsCompleted: 42, idlePolls: 42 });
+    expect(report.regressionSummary).toMatchObject({ total: 7, passed: 5, failed: 2, timedOut: 2, recoveredAfterFailure: true });
+    expect(report.nextRecommendedActions).toEqual([]);
+    for (const render of [renderMorningReportMarkdown, renderMorningReportHtml]) {
+      const output = render(report);
+      expect(output).toContain('No incidents were recorded.');
+      expect(output).toContain('2 timed out');
+      expect(output).toContain('121664 ms');
+      expect(output).toContain('Not recorded');
+      expect(output).toContain('Review regression timeouts');
+    }
+  } finally { database.close(); }
 });
 
 it('persists both twelve-question outcomes and generates redacted standalone DEMO artifacts', () => {
@@ -96,7 +118,19 @@ it('persists both twelve-question outcomes and generates redacted standalone DEM
     const reopened = new NightOpsDatabase(path);
     try {
       expect(reopened.listEvidencePassports(runId)).toHaveLength(2);
-      const report = composeMorningReport(reopened, runId, new Date(timestamp));
+      const repaired = reopened.listEvidencePassports(runId).find(({ outcomeStage }) => outcomeStage === 'PR_READY');
+      if (!repaired) throw new Error('Missing repaired incident');
+      const { incidentId } = repaired;
+      const checkpointId = 'verify';
+      reopened.saveIncidentCheckpoint({ incidentId, workflowRunId: 'PR_READY', checkpointId, createdAtUtc: timestamp,
+        checkpoint: { mode }, currentStage: 'TESTS_PASSED', completedStages: ['TESTING'], attempt: 1 });
+      reopened.recordAgentRun({ incidentId, checkpointId, runtimeRunId: 'verify', agent: 'quality-guardian',
+        status: 'succeeded', startedAtUtc: timestamp, endedAtUtc: new Date(Date.parse(timestamp) + 250).toISOString() });
+      reopened.recordRecoveryEvent({ runId, incidentId, detectedAtUtc: timestamp, interruptedStage: 'TESTING', resumedStage: 'TESTS_PASSED',
+        resumedFromCheckpointId: null, duplicatesPrevented: [], recoveryDurationMs: 150 });
+      const report = composeMorningReport(reopened, runId, new Date(timestamp), undefined, { runsDir: join(root, 'runs') });
+      expect(report.measuredDurationsMs).toMatchObject({ avgVerifyMs: 250, avgRecoveryMs: 150 });
+      for (const render of [renderMorningReportMarkdown, renderMorningReportHtml]) expect(render(report)).toContain('Average recovery: 150 ms');
       expect(report.counts).toMatchObject({ fixedIncidents: 1, unresolvedIncidents: 1, readyPullRequests: 1 });
       const reportsDir = join(root, 'reports');
       const log = new RunLogWriter(join(root, 'runs'), runId);

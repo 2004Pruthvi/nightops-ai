@@ -8,7 +8,7 @@ const id = z.int().positive();
 const logRedirect = new Set([301, 302, 303, 307, 308]);
 const pageSize = 100;
 const rawPull = z.object({ number: id, node_id: z.string().min(1), html_url: z.url(), draft: z.boolean(),
-  state: z.enum(['open', 'closed']), body: z.string().nullish(),
+  state: z.enum(['open', 'closed']), body: z.string().nullish(), merge_commit_sha: CommitShaSchema.nullish().optional(),
   head: z.object({ ref: z.string(), sha: CommitShaSchema }), base: z.object({ ref: z.string() }) });
 const job = z.object({ id, name: z.string(), status: z.string(), conclusion: z.string().nullable(),
   completed_at: z.string().nullish(),
@@ -157,6 +157,13 @@ export class GitHubClient {
       if (found || list.length < pageSize) return found;
     }
     throw new Error('GitHub pull request lookup exceeded its page limit');
+  }
+
+  async getPullRequestMergeSha(repo: string, number: number): Promise<string | undefined> {
+    try {
+      const pr = await this.json(repo, this.url(repo, `pulls/${String(id.parse(number))}`), rawPull);
+      return pr.number === number ? pr.merge_commit_sha ?? undefined : undefined;
+    } catch { return undefined; }
   }
 
   async findPullRequestByBranch(repo: string, branchName: string, expectedBase?: string): Promise<PullRequestResult | undefined> {

@@ -1,10 +1,10 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { DashboardMode, MorningReportView } from '../api/types.js';
-import { Heading, Metrics, Panel, SafeLink, Table, time, unknown } from '../components/ui.js';
+import { Heading, Metrics, Panel, SafeLink, Table, duration, time, unknown } from '../components/ui.js';
 import { downloadReport, executiveSummary, reportFormats, type ReportFormat } from './morning-report-export.js';
 import { describeValidation, noAutoMerge, outcomeCounts, prioritizedActions, qualityGateCounts, reportElapsed, reportMetrics,
-  reportSource, type Report, type ReportCount, type ReportValidation } from './morning-report-model.js';
+  measuredFacts, monitoringFacts, regressionFacts, regressionResult, reportSource, type Report, type ReportCount, type ReportValidation } from './morning-report-model.js';
 
 interface ReportProps { report: Report; validation: ReportValidation; mode: DashboardMode }
 interface ReportEntry { key: string; content: ReactNode }
@@ -51,7 +51,7 @@ function Estimate({ repairs }: Readonly<{ repairs: number }>) {
   const minutes = minutesPerRepair.trim() ? Number(minutesPerRepair) : Number.NaN;
   const valid = Number.isInteger(minutes) && minutes >= 0 && minutes <= 1_440;
   const hours = valid ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(repairs * minutes / 60) : '—';
-  return <Panel title="Estimated Engineering Time Saved">
+  return <Panel title="Optional What-If Calculator (Assumption Only — Not Measured Savings)">
     <div className="row report-calculator print-hide"><label htmlFor={id}>Minutes per verified repair</label>
       <input id={id} type="number" min={0} max={1_440} step={1} value={minutesPerRepair} aria-invalid={!valid}
         aria-describedby={`${id}-help`} onChange={(event) => { setMinutesPerRepair(event.currentTarget.value); }} /></div>
@@ -102,7 +102,23 @@ function OvernightSummary({ report, validation, mode }: Readonly<ReportProps>) {
     <p>Overnight Execution Duration: {reportElapsed(report, validation)} · {time(report.startedAtUtc)} → {time(report.endedAtUtc)}</p>
     <p>Evidence Validation: {describeValidation(validation, mode, report)}</p>
     {validation?.errors.length ? <ul className="plain-list">{[...new Set(validation.errors)].map((item) => <li key={item}>{item}</li>)}</ul> : null}
+    {report.executiveSummary && <><h3>Executive Summary</h3><p>{report.executiveSummary}</p></>}
+    <h3>Measured Stage Durations (Averages)</h3><Metrics values={measuredFacts(report)} />
     <p className="muted">{noAutoMerge}</p>
+  </Panel>;
+}
+
+function MonitoringHealth({ report }: Readonly<{ report: Report }>) {
+  const checks = report.regressionSummary?.checks ?? [];
+  return <Panel title="Monitoring & Regression Health">
+    {report.monitoringSummary ? <Metrics values={monitoringFacts(report)} /> : <p>No monitoring summary recorded.</p>}
+    {report.regressionSummary && <Metrics values={regressionFacts(report)} />}
+    {checks.length ? <Table title="Recorded regression checks" headings={['Checked (UTC)', 'Duration', 'Result', 'Exit code', 'Redacted diagnostic tail']}>
+      {checks.map((check, index) => <tr key={`${check.timestamp}:${String(index)}`}>
+        <th scope="row"><time dateTime={check.timestamp}>{time(check.timestamp)}</time></th><td>{duration(check.durationMs)}</td>
+        <td>{regressionResult(check)}</td><td>{check.exitCode}</td><td>{check.diagnosticTail ? <pre className="evidence regression-diagnostic">{check.diagnosticTail}</pre> : unknown}</td>
+      </tr>)}
+    </Table> : <p>No regression checks recorded.</p>}
   </Panel>;
 }
 
@@ -135,6 +151,7 @@ export function MorningReportPage({ data, mode }: Readonly<{ data: MorningReport
       <ReportToolbar key={`${mode}:${report.runId}`} mode={mode} report={report} validation={validation} />
       <Metrics className="metrics--6" values={reportMetrics(report)} />
       <OvernightSummary mode={mode} report={report} validation={validation} />
+      <MonitoringHealth report={report} />
       <ActionList report={report} />
       <div className="report-grid"><ReportChart title="Incident Outcomes" data={report.counts.totalIncidents ? outcomeCounts(report) : []}
         color="var(--color-signal)" empty="No incidents recorded for this report." />

@@ -95,3 +95,14 @@ When `shift:resume` (or `shift:start --recover`) detects any incident in a non-t
 | [State machine](../tests/recovery/state-machine.test.ts) | Unit assertions for legal retries, blocked verification bypasses, and invalid checkpoint fields. This suite does not kill a process. |
 
 **Page 4 — Recovery Timeline.** Live Shift and Demo Sandbox show saved checkpoints and recovery records from their respective stores, including side-effect journal entries when present. In **Replay Shift**, select a recorded run and scrub or use **Jump to Recovery** when a recovery event is available. The view uses original UTC timestamps and only projects recorded checkpoints and recoveries available at that point. Replay does not expose the live SQLite side-effect journal or execute recovery. Shift-level Morning Briefing recovery is visible as a run-log event, not an invented incident timeline entry.
+
+---
+
+## 5. Verified Live Pull-the-Plug Execution Proof (`04431c84-dbbf-48c4-814d-e924c8c1be82`)
+
+On `2026-12-19`, NightOps executed an unmocked end-to-end crash recovery against GitHub and SonarQube Cloud:
+
+1. **Before Interruption (`07:42:40Z`):** `shift:start` processed incident `INC-20261219-c0ea1f9342d51fab` (`5dbf9ee`), self-healed from Attempt 1 -> Attempt 2 (`nightops/fix-inc-20261219-c0ea1f9342d51fab-a2`), pushed `223cb70c29e7cbdb43fda9511bc052d19305e8f2`, opened **Draft PR #2** ([pull/2](https://github.com/2004Pruthvi/nightops-ai/pull/2)), and persisted checkpoint `remediation:INC-20261219-c0ea1f9342d51fab:a2:SONAR_PENDING` while polling SonarQube Cloud.
+2. **Abrupt OS Termination (`07:43:26Z`):** Worker process `PID 13824` (and child `22928`) were forcibly killed with `taskkill /F /T /PID 13824`, leaving `shift_runs.status = 'RUNNING'` and `current_stage = 'SONAR_PENDING'` in `.nightops/nightops.sqlite`.
+3. **Restart & Zero-Duplicate Reconciliation (`07:44:09Z` → `07:47:40Z`):** `npm run shift:resume` resumed from `remediation:INC-20261219-c0ea1f9342d51fab:a2:SONAR_PENDING`, skipped Sentinel/Investigator/Tirion (`duplicatesPrevented: ["sentinel", "investigator", "tirion"]`), reused **PR #2** via the `side_effect_journal` (`github_draft_pr`), verified SonarCloud PR Quality Gate `OK` (`Analysis 05745b97-0e5a-4209-ba42-847c3132ca61`, CE task `AaKNQ3QQaNQeS-asnMM5`, `100.0%` new coverage), and promoted **PR #2** to Ready for Review (unmerged) in **`97,670 ms`** recovery duration.
+4. **Persisted Proof:** Recorded in [recovery.jsonl](../runs/04431c84-dbbf-48c4-814d-e924c8c1be82/recovery.jsonl), [morning-report.md](../runs/04431c84-dbbf-48c4-814d-e924c8c1be82/morning-report.md), and visible interactively on **Page 4 — Recovery Timeline** ([screenshot](screenshots/04-recovery-timeline.png)).

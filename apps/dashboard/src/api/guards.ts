@@ -25,7 +25,11 @@ const shift = (value: unknown) => record(value) && string(value.runId) && shiftM
 const validation = (value: unknown) => record(value) && typeof value.valid === 'boolean' && array(value.errors, string) &&
   keys(value, ['elapsedMs', 'elapsedHours', 'actualElapsedMs'], number) && typeof value.meetsMinimumSixHours === 'boolean' &&
   shiftMode(value.mode) && listed(value.validationPhase, ['IN_PROGRESS_BELOW_MIN', 'MIN_HOURS_REACHED', 'VALIDATED', 'INVALID']);
-const regression = (value: unknown) => record(value) && timestamp(value.timestamp) && number(value.exitCode) && typeof value.timedOut === 'boolean';
+const regression = (value: unknown) => record(value) && timestamp(value.timestamp) && keys(value, ['exitCode', 'durationMs'], number) &&
+  typeof value.timedOut === 'boolean' && (value.diagnosticTail === undefined || string(value.diagnosticTail));
+const regressionCounts = (value: unknown) => record(value) && keys(value, ['total', 'passed', 'failed', 'timedOut', 'consecutiveFailures'], number) &&
+  typeof value.recoveredAfterFailure === 'boolean' && nullable(value.lastPassedAtUtc, timestamp);
+const countsByName = (value: unknown) => record(value) && Object.values(value).every(number);
 const eventOptional = ['incidentId', 'workflowRunId', 'checkpointId', 'agent', 'stage', 'action', 'result', 'error'];
 const event = (value: unknown): value is RunEventRecord => record(value) && string(value.runId) && timestamp(value.timestamp) && string(value.kind) &&
   keys(value, eventOptional, (item) => item === undefined || string(item)) && (value.durationMs === undefined || number(value.durationMs)) &&
@@ -50,7 +54,9 @@ const kpis = (value: unknown) => record(value) && keys(value, ['incidentsDetecte
   'recoveriesCount', 'activeAgents', 'totalAgents', 'repositoriesMonitored', 'scansCompleted', 'successfulScans', 'failedScans'], number) &&
   keys(value, ['verifiedSuccessRate', 'averageRepairDurationMs'], (item) => nullable(item, number)) && string(value.qualityGateStatus);
 const shiftTelemetry = (value: unknown) => record(value) && shift(value) && number(value.elapsedMs) && string(value.healthySummary) &&
-  string(value.schedulerStatus) && array(value.regressionChecks, regression) && validation(value.evidenceValidation);
+  string(value.schedulerStatus) && array(value.regressionChecks, regression) && regressionCounts(value.regressionSummary) &&
+  keys(value, ['workflowsInspected', 'jobsInspected', 'sonarIssuesExamined'], (item) => nullable(item, number)) &&
+  nullable(value.ignoredReasons, countsByName) && nullable(value.nextCycleAtUtc, timestamp) && validation(value.evidenceValidation);
 export const isOverview = (value: unknown): value is Overview => record(value) && typeof value.hasData === 'boolean' && isControl(value.control) &&
   nullable(value.shift, shiftTelemetry) && kpis(value.kpis) && array(value.recentEvents, event) && array(value.agentTopology, agent) &&
   array(value.stageDistribution, (item) => record(item) && incidentStage(item.stage) && number(item.count)) &&
@@ -86,11 +92,19 @@ const effect = (value: unknown) => record(value) && keys(value, ['idempotencyKey
 export const isRecovery = (value: unknown): value is RecoveryView => record(value) && record(value.summary) &&
   array(value.recoveries, recoveryEvent) && array(value.checkpoints, checkpoint) && array(value.journal, effect) && array(value.sideEffects, effect);
 const reportEntry = (value: unknown) => record(value) && string(value.incidentId) && string(value.failure) && rootCause(value.rootCause) && developerAction(value.action);
+const monitoring = (value: unknown) => record(value) && array(value.repositories, string) && countsByName(value.ignoredReasons) &&
+  keys(value, ['pollsCompleted', 'idlePolls', 'activePolls', 'pollErrors', 'workflowsInspected', 'jobsInspected', 'sonarIssuesExamined'], number);
+const measured = (value: unknown) => record(value) && keys(value, ['avgDetectToInvestigateMs', 'avgRepairMs', 'avgVerifyMs', 'avgRecoveryMs'],
+  (item) => nullable(item, number));
+const regressionReport = (value: unknown) => record(value) && regressionCounts(value) && array(value.checks, regression);
 const report = (value: unknown) => record(value) && string(value.runId) && shiftMode(value.mode) && string(value.headline) && timestamp(value.generatedAtUtc) &&
   record(value.counts) && keys(value.counts, ['totalIncidents', 'fixedIncidents', 'unresolvedIncidents', 'inProgressIncidents', 'readyPullRequests', 'recoveryEvents'], number) &&
   array(value.fixedIncidents, reportEntry) && array(value.unresolvedIncidents, reportEntry) && array(value.inProgressIncidents, record) &&
   array(value.qualityGates, sonar) && array(value.recoveryEvents, recoveryEvent) && array(value.readyPullRequests, record) &&
-  array(value.nextRecommendedActions, (item) => record(item) && string(item.incidentId) && array(item.checklist, string));
+  array(value.nextRecommendedActions, (item) => record(item) && string(item.incidentId) && array(item.checklist, string)) &&
+  (value.executiveSummary === undefined || string(value.executiveSummary)) && (value.monitoringSummary === undefined || monitoring(value.monitoringSummary)) &&
+  (value.regressionSummary === undefined || regressionReport(value.regressionSummary)) && (value.measuredDurationsMs === undefined || measured(value.measuredDurationsMs)) &&
+  (value.shiftRecommendedActions === undefined || array(value.shiftRecommendedActions, string));
 export const isReport = (value: unknown): value is MorningReportView => record(value) && typeof value.hasReport === 'boolean' &&
   nullable(value.report, report) && nullable(value.evidenceValidation, validation);
 

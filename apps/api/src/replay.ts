@@ -7,6 +7,7 @@ import { elapsed, evidenceValidation } from './evidence.js';
 import { notFound } from './http-replies.js';
 import { isPoll, pollTelemetry } from './poll-telemetry.js';
 import { artifactNames, existingArtifact, readArtifact, readRecords } from './read-artifacts.js';
+import { enrichMorningReport } from './reports.js';
 
 const snapshotSchema = z.object({ incident: IncidentRecordSchema, passport: EvidencePassportSchema.nullable() });
 const params = z.strictObject({ runId: RunIdSchema });
@@ -52,9 +53,12 @@ function replayRun(runsDir: string, runId: string) {
   const { directory, summary, events, recoveries, shift } = run;
   const snapshots = readSnapshots(directory, shift);
   const report = readArtifact(directory, 'morning-report.json', MorningReportSchema);
-  return { summary, events, recoveries, incidents: snapshots.map(({ incident }) => incident),
+  const incidents = snapshots.map(({ incident }) => incident);
+  return { summary, events, recoveries, incidents,
     passports: snapshots.flatMap(({ passport }) => passport ? [passport] : []),
-    report: report?.runId === runId && report.mode === shift.mode ? report : null, evidenceValidation: evidenceValidation(runsDir, shift) };
+    report: report?.runId === runId && report.mode === shift.mode ? enrichMorningReport(report, { runsDir, events,
+      repositories: incidents.map(({ repository }) => repository), ...(summary ? { summary } : {}) }) : null,
+    evidenceValidation: evidenceValidation(runsDir, shift) };
 }
 
 export type ReplayRunBundle = NonNullable<ReturnType<typeof replayRun>>;

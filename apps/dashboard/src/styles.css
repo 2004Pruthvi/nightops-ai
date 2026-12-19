@@ -157,6 +157,7 @@ dialog:modal { overscroll-behavior: contain; }
 .report-priority--review { border-left: 3px solid var(--color-caution); }
 .report-priority--info { border-left: 3px solid var(--color-signal); }
 .report-calculator input { width: 7.5rem; }
+.regression-diagnostic { width: min(25rem, 60vw); white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (min-width: 1100px) {
   .metrics--kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .metrics--6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }

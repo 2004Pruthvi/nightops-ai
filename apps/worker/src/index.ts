@@ -104,10 +104,12 @@ async function monitor({ database, dbPath, runsDir, reportsDir, workspaceRoot, o
       const verifier = new SandboxVerificationRunner();
       const remediation = { database, runsDir, github, sonar, verifier, tirion: new TirionRepairRunner({ sessionStorePath: `${dbPath}.tirion.json` }),
         maxRetries: config.NIGHTOPS_MAX_REPAIR_RETRIES, maxChangedFiles: config.NIGHTOPS_MAX_CHANGED_FILES, maxDiffLines: config.NIGHTOPS_MAX_DIFF_LINES,
+        sonarTimeoutMs: config.NIGHTOPS_SONAR_TIMEOUT_MS,
         ...(config.GITHUB_TOKEN ? { pushToken: config.GITHUB_TOKEN } : {}) };
       const triage = { database, stores, runsDir, memory, sentinelModel: provider, investigatorModel: provider };
       const recovery = new NightOpsRecoveryCoordinator(remediation, new NightOpsTriageCoordinator(triage));
-      const pipeline = new NightOpsPipelineCoordinator({ ...triage, remediation, reportsDir, repairEngineerModel: provider,
+      const repositories = config.NIGHTOPS_ALLOWED_REPOS;
+      const pipeline = new NightOpsPipelineCoordinator({ ...triage, remediation, reportsDir, repositories, repairEngineerModel: provider,
         qualityGuardianModel: provider, morningBriefingModel: provider });
       const liveFetch: typeof fetch = (target, init) => fetch(target, { ...init,
         ...(signal ? { signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal } : {}) });
@@ -121,7 +123,7 @@ async function monitor({ database, dbPath, runsDir, reportsDir, workspaceRoot, o
           sonar: new SonarQubeClient({ organization: config.SONAR_ORG, projectKey: config.SONAR_PROJECT_KEY, hostUrl: config.SONAR_HOST_URL, fetch: liveFetch }),
           ...(signal ? { signal } : {}), admit: ({ input: entry }) => entry.repository === repo && entry.commitSha === head });
       };
-      return await new NightOpsShiftScheduler({ database, stores, runsDir, reportsDir, discover, closeoutOnly,
+      return await new NightOpsShiftScheduler({ database, stores, runsDir, reportsDir, repositories, discover, closeoutOnly,
         controlPath: resolve(options.get('--control') ?? defaultControlPath(dbPath)),
         once: options.has('--once') || input !== undefined, recover: !options.has('--no-recover') && input === undefined,
         durationMinutes: Number(options.get('--duration-minutes') ?? config.NIGHTOPS_SHIFT_DURATION_MINUTES),
@@ -130,12 +132,15 @@ async function monitor({ database, dbPath, runsDir, reportsDir, workspaceRoot, o
         runPipeline: (runId, failures, abort) => pipeline.runCycle(runId, failures, abort),
         ...(!offline && input === undefined ? { runRegressionCheck: async () => {
           await readCheckoutIdentity(workspaceRoot);
-          const regressionVerifier = new SandboxVerificationRunner({ timeoutMs: 120_000, commands: [
+          const regressionVerifier = new SandboxVerificationRunner({ timeoutMs: config.NIGHTOPS_REGRESSION_TIMEOUT_MS, commands: [
             { name: 'test', command: 'npm', args: ['test', '--', 'tests/unit', 'tests/recovery/state-machine.test.ts', 'sandbox/deployment-service/tests'] },
           ] });
           const [check] = await regressionVerifier.run(workspaceRoot, 'before');
           if (!check) throw new Error('Regression check did not run');
-          return { exitCode: check.exitCode, counts: check.testCounts ?? null, timedOut: check.timedOut };
+          const { exitCode, timedOut, testCounts, stderr, stdout } = check;
+          const failureKind = timedOut ? 'TIMEOUT' : exitCode === 0 ? 'NONE' : 'TEST_FAILURE';
+          const diagnosticTail = failureKind === 'NONE' ? '' : redactSecrets(`${stdout}\n${stderr}`).trim().slice(-512);
+          return { exitCode, counts: testCounts ?? null, timedOut, failureKind, ...(diagnosticTail ? { diagnosticTail } : {}) };
         } } : {}),
       }).run();
     } finally { memory.close(); }

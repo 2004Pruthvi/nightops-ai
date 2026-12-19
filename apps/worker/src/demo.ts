@@ -1,7 +1,7 @@
 import { buildEvidencePassport, normalizeIncidentEvidence } from '@nightops/agents';
 import { RunLogWriter, type AgentRun, type NightOpsDatabase } from '@nightops/persistence';
 import { composeMorningReport, writeMorningReportArtifacts } from '@nightops/reporting';
-import { createRunId, ShiftSummarySchema, type IncidentState, type RecoveryEvent, type ShiftRun, type TriageInput } from '@nightops/shared';
+import { createRunId, redactJsonRecord, ShiftSummarySchema, type IncidentState, type RecoveryEvent, type ShiftRun, type TriageInput } from '@nightops/shared';
 
 const verifiedStages = ['INVESTIGATING', 'INVESTIGATED', 'REPAIR_PLANNED', 'REPAIR_STARTED', 'PATCH_CREATED', 'TESTING',
   'TESTS_PASSED', 'SONAR_PENDING', 'SONAR_PASSED', 'PR_READY'] as const;
@@ -105,10 +105,11 @@ export function seedDemo(database: NightOpsDatabase, runsDir: string, reportsDir
   log.writeEvent({ runId, kind: 'morning-briefing.completed', timestamp: reportAt, agent: 'morning-briefing', action: 'write-artifacts',
     result: 'SUCCEEDED', details: { mode: 'DEMO' } });
   log.writeEvent({ runId, kind: 'shift.completed', timestamp: endedAtUtc, details: { mode: 'DEMO' } });
-  log.writeSummary(ShiftSummarySchema.parse({ ...final, targetDurationMinutes: 1, pollIntervalSeconds: 1, lastPollAtUtc: null,
+  const summary = ShiftSummarySchema.parse({ ...final, targetDurationMinutes: 1, pollIntervalSeconds: 1, lastPollAtUtc: null,
     pollCount: 0, idlePollCount: 0, activePollCount: 0, regressionChecks: [],
     incidents: incidents.map(({ incidentId, currentStage }) => ({ incidentId, currentStage })),
     counts: { incidentsTotal: incidents.length, repairsVerified: report.counts.fixedIncidents, recoveryEvents: report.counts.recoveryEvents,
-      agentActions: log.readEvents().filter(({ agent }) => agent !== undefined).length } }));
+      agentActions: log.readEvents().filter(({ agent }) => agent !== undefined).length } });
+  log.writeSummary(redactJsonRecord(summary));
   return final;
 }

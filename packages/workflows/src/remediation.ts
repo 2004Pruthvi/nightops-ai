@@ -11,7 +11,10 @@ import { runBoundAgent } from './agent-run.js';
 import { RemediationLedger, remediationFields as fields, worktreeSchema } from './remediation-ledger.js';
 
 export interface RemediationOptions {
-  database: NightOpsDatabase; runsDir: string; github: GitHubClient; sonar: SonarQubeClient;
+  database: NightOpsDatabase; runsDir: string;
+  github: Pick<GitHubClient, 'assertAllowedRepo' | 'createOrReuseDraftPullRequest' | 'findPullRequestByBranch' | 'markPullRequestReadyForReview'> &
+    Partial<Pick<GitHubClient, 'getPullRequestMergeSha'>>;
+  sonar: Pick<SonarQubeClient, 'pollPullRequestGate'> & Partial<Pick<SonarQubeClient, 'pullRequestUrl'>>;
   tirion: TirionRepairRunner; verifier: SandboxVerificationRunner;
   baseBranch?: string; pushDestination?: string; pushToken?: string;
   maxRetries?: number; maxChangedFiles?: number; maxDiffLines?: number;
@@ -246,8 +249,18 @@ export class NightOpsRemediationCoordinator {
       ledger.updateFields({ ...prFields, verificationVerdict: verdict });
       record = ledger.current();
       if (!pr.draft) throw new Error('The existing pull request was already marked ready outside NightOps');
-      report = await this.options.sonar.pollPullRequestGate(pr.number, patch.afterCommitSha,
-        { timeoutMs: this.options.sonarTimeoutMs ?? 300_000, intervalMs: this.options.sonarPollIntervalMs ?? 5_000 });
+      const { sonar, github } = this.options;
+      report = await sonar.pollPullRequestGate(pr.number, patch.afterCommitSha, {
+        timeoutMs: this.options.sonarTimeoutMs ?? 300_000, intervalMs: this.options.sonarPollIntervalMs ?? 5_000,
+        acceptableRevisions: async () => {
+          const sha = await github.getPullRequestMergeSha?.(record.repository, pr.number);
+          return sha === undefined ? [] : [sha];
+        },
+      });
+      if (!report.gateUrl && ['OK', 'ERROR', 'WARN'].includes(report.status)) {
+        const gateUrl = sonar.pullRequestUrl?.(pr.number);
+        if (gateUrl) report = { ...report, gateUrl };
+      }
     } catch (error) {
       await this.recordQualityReview(ledger, record, verdict);
       this.block(ledger, record, verdict, { kind: 'publication', messages: [message(error)] });

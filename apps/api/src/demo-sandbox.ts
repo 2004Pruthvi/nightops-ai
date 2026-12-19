@@ -44,7 +44,7 @@ class Sandbox {
     const { scenario, paths, database } = this;
     return { scenario, scenarios: demoScenarios, overview: overview(paths, database, config, true), agents: agents(paths, database),
       incidents: database.listIncidents().map((incident) => incidentDetails(database, incident)), recovery: recovery(paths, database),
-      report: morningReport(paths, database) };
+      report: morningReport(paths, database, config, true) };
   }
 }
 

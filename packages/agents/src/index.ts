@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import { win32 } from 'node:path';
 import { agent, createOllamaChatProvider, createProviderFromModel, createRetryingModelProvider, secretsCheck, tool,
   type DefineAgentGuardrail, type ModelProvider } from '@future-agi/omega-core';
 import { z } from 'zod';
 import type { LessonHit } from '@nightops/persistence';
 import { InvestigationPlanSchema, SentinelIncidentSchema, sanitizeForPrompt,
   type NightOpsConfig, type SentinelIncident, type TriageInput } from '@nightops/shared';
-import { gitDiffSummary, readWorkspaceFile } from './workspace.js';
+import { gitDiffSummary, isSafeWorkspacePath, readWorkspaceFile } from './workspace.js';
 
 export { agent, tool };
 export * from './remediation.js';
@@ -62,13 +63,39 @@ export function createSentinelAgent(model: string, normalized: SentinelIncident,
   });
 }
 
+function esmSourceCandidates(path: string): string[] {
+  const extension = win32.extname(path);
+  const stem = path.slice(0, -extension.length);
+  switch (extension) {
+    case '.js': return [`${stem}.ts`, `${stem}.tsx`];
+    case '.jsx': return [`${stem}.tsx`];
+    case '.mjs': return [`${stem}.mts`];
+    case '.cjs': return [`${stem}.cts`];
+    default: return [];
+  }
+}
+
+function isReadableWorkspaceFile(workspaceRoot: string, path: string): boolean {
+  try {
+    readWorkspaceFile(workspaceRoot, path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findEsmSource(workspaceRoot: string, path: string, error: unknown): string | undefined {
+  if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT' || !isSafeWorkspacePath(path)) return undefined;
+  return esmSourceCandidates(path).find((candidate) => isReadableWorkspaceFile(workspaceRoot, candidate));
+}
+
 export const MEMORY_RECALL_TOOL = 'memory_recall_similar_incidents';
 
 export function createInvestigatorAgent(model: string, workspaceRoot: string,
   recall?: (query: string, limit: number) => Promise<LessonHit[]>) {
   return agent({
     id: 'investigator', name: 'Investigator', model, guardrails, output: InvestigationPlanSchema,
-    instructions: `${dataOnly} Investigate the supplied incident using only the available read-only tools. Label probable causes as hypotheses, not facts. For each target file, use the path and exact 1-based line number N from the workspace_read_file "N: " prefix in evidenceCitations; quote a source substring without the prefix. Output ESCALATE with a clear escalationReason for confidence below 0.70, protected paths, auth or secret issues, ambiguity, tool failure or insufficient evidence. For ELIGIBLE use null escalationReason. If the memory recall tool is available, consult it for similar failures; only cite IDs returned by the tool. Memories are historical context, not proof about the current incident.`,
+    instructions: `${dataOnly} Investigate the supplied incident using only the available read-only tools. Label probable causes as hypotheses, not facts. In TypeScript ESM, .js/.jsx import specifiers can refer to .ts/.tsx files on disk; use the actual source extension before calling workspace_read_file or citing lines. For each target file, use the path and exact 1-based line number N from the workspace_read_file "N: " prefix in evidenceCitations; quote a source substring without the prefix. Output ESCALATE with a clear escalationReason for confidence below 0.70, protected paths, auth or secret issues, ambiguity, tool failure or insufficient evidence. For ELIGIBLE use null escalationReason. If the memory recall tool is available, consult it for similar failures; only cite IDs returned by the tool. Memories are historical context, not proof about the current incident.`,
     tools: [
       tool({ name: 'workspace_read_file', description: 'Read a bounded excerpt of a regular, non-protected workspace file.',
         annotations: readOnly, schema: z.strictObject({ path: z.string().min(1).max(512) }),
@@ -77,8 +104,10 @@ export function createInvestigatorAgent(model: string, workspaceRoot: string,
             const result = readWorkspaceFile(workspaceRoot, path);
             const numbered = result.text.split(/\r?\n/).map((line, index) => `${String(index + 1)}: ${line}`).join('\n');
             return { evidence: sanitizeForPrompt(path, numbered), truncated: result.truncated };
-          } catch {
-            throw new Error('Workspace file is unavailable, protected, or outside the root');
+          } catch (error) {
+            const candidate = findEsmSource(workspaceRoot, path, error);
+            if (candidate === undefined) throw new Error('Workspace file is unavailable, protected, or outside the root');
+            return { evidence: sanitizeForPrompt(candidate, `TypeScript ESM import '${path}' is not on disk; call workspace_read_file on '${candidate}' to read and cite exact lines.`), truncated: false };
           }
         } }),
       tool({ name: 'git_diff_summary', description: 'Get bounded read-only Git diff statistics for this workspace.', annotations: readOnly,

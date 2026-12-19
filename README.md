@@ -289,24 +289,54 @@ Use the **Live | Replay | Demo** switcher in the top command bar to choose an ev
 
 ---
 
-## Dashboard Screenshots (`DEMO MODE` Preview)
+## Verified Live Execution Evidence & Test Results
 
-These preview screenshots were captured in Chromium using the labeled `npm run demo` fixture and Fastify API:
+### 1. Seven-Hour Unattended Overnight Shift (`runs/6a6eff21-5379-421a-aa54-8021036627b6`)
 
-### 1. Operations Overview
-![Operations Overview showing shift KPIs, 5-agent workflow pipeline, Recharts stage chart, and live activity feed](docs/screenshots/01-operations-overview.png)
+- **Duration & Validation:** `2026-12-18T11:56:53.854Z` → `2026-12-18T18:56:53.873Z` (`25,200,019 ms` = `7.00 hours`), verified exit `0` via `npm run validate:run -- --run runs/6a6eff21-5379-421a-aa54-8021036627b6 --json`.
+- **Observed Outcome:** `42/42` scheduled 10-minute polls completed cleanly against healthy `main` (`IDLE_POLL`); `5/7` hourly regression checks passed (`180/180` tests) and `2` timed out at `~121s` under the earlier fixed `120_000 ms` limit (prompting `NIGHTOPS_REGRESSION_TIMEOUT_MS` + `TIMEOUT` classification in Reports/Dashboard).
 
-### 2. Agent Control Room
-![Agent Control Room showing all 5 Omega agent cards and chronological handoffs](docs/screenshots/02-agent-control-room.png)
+### 2. Live Autonomous Remediation + Real OS Crash Recovery + Verified Ready PR #2 (`runs/04431c84-dbbf-48c4-814d-e924c8c1be82`)
 
-### 3. Incident Explorer & 12-Question Evidence Passport
-![Incident Explorer filtering incidents and displaying the interactive 12-question Evidence Passport inspector](docs/screenshots/03-incident-explorer-passport.png)
+- **Target Controlled Failure:** Branch [`demo/controlled-regression`](https://github.com/2004Pruthvi/nightops-ai/commit/5dbf9ee06111abebad92a4a6d52dfa38c310fa12) (`5dbf9ee`, failing GitHub Actions run [`50446664650`](https://github.com/2004Pruthvi/nightops-ai/actions/runs/50446664650) on `sandbox/deployment-service/tests/metrics.test.ts:41`).
+- **Detection & Investigation (`INC-20261219-c0ea1f9342d51fab`):** **Sentinel** + **Investigator** (`google:gemini-3.5-flash-lite`) corroborated exact failure line `metrics.ts:52` (`maxErrorRate + metrics.errorRate`) at `confidence: 0.99` (`ELIGIBLE`).
+- **Isolated Tirion Repair & Local Verification:** Attempt 1 self-healed to Attempt 2 (`nightops/fix-inc-20261219-c0ea1f9342d51fab-a2`); headless **Tirion** (`subagent_session_979a5ed3-dd6c-454e-b754-24106737a292`) changed 1 file (`sandbox/deployment-service/src/metrics.ts`, `+1/-1`). Local verification moved tests from **`224 passed, 2 failed`** to **`238 passed, 0 failed`** (`typecheck`, `lint`, `test`, `build` exit `0`), pushed `223cb70c29e7cbdb43fda9511bc052d19305e8f2`, and opened **Draft PR #2**.
+- **Real OS Termination & Checkpoint Resume:** Worker PID `13824` was forcibly killed (`taskkill /F /T /PID 13824`) mid-`SONAR_PENDING` while PR `#2` was awaiting analysis. `npm run shift:resume` resumed from checkpoint `remediation:INC-20261219-c0ea1f9342d51fab:a2:SONAR_PENDING` in **`97,670 ms`**, prevented duplicate execution (`duplicatesPrevented: ["sentinel", "investigator", "tirion"]`), and reused **PR #2** without creating a second branch or PR.
+- **SonarQube Cloud PR Gate & Ready PR (Unmerged):** Polled **SonarQube Cloud PR #2** to **`OK`** (`Analysis 05745b97-0e5a-4209-ba42-847c3132ca61`, CE task `AaKNQ3QQaNQeS-asnMM5`, **`100.0%` new coverage**, `0` bugs/vulnerabilities/smells/duplications — [PR #2 SonarCloud Gate](https://sonarcloud.io/dashboard?id=2004pruthvi_nightops-ai&pullRequest=2)), promoted **[PR #2](https://github.com/2004Pruthvi/nightops-ai/pull/2) to Ready for Review (UNMERGED)**, wrote the 12-question **Evidence Passport**, persisted the `PR_READY` lesson into Omega Living Memory, and generated the [Morning Engineering Report](runs/04431c84-dbbf-48c4-814d-e924c8c1be82/morning-report.md).
 
-### 4. Recovery Timeline & Side-Effect Idempotency Journal
-![Recovery Timeline showing saved checkpoints, crash interruption, prevented duplicates, and idempotency journal](docs/screenshots/04-recovery-timeline.png)
+### 3. Latest Local Suite & E2E Verification
 
-### 5. Morning Report ("Good morning, Pruthvi. Here is what happened while you were asleep.")
-![Morning Report dashboard view with export links and explicit DEMO MODE warning](docs/screenshots/05-morning-report.png)
+- `npm run typecheck` · `npm run lint` · `npm run build` — **Passed (exit `0`)**
+- `npm run test:coverage -- --maxWorkers=1` — **`27/27` test files, `278/278` tests passed** (including all OS-kill `tests/recovery/` suites); **`88.32%` stmts · `76.88%` branches · `87.55%` funcs · `91.94%` lines**
+- `npm run test:e2e -- --workers=1` — **`8/8` Playwright Chromium tests passed** (5 views, responsive `1920x1080` down to `390x844`, exports, Guided Demo, Replay)
+- `npm run validate:run -- --run runs/6a6eff21-5379-421a-aa54-8021036627b6 --json` — **`valid: true` (`25,200,019 ms` = `7.00h`, `42` polls)**
+
+---
+
+## Dashboard Screenshots (`LIVE`, `REPLAY`, and `DEMO MODE` Views)
+
+Screenshots `01`–`05` were captured live against Fastify (`http://127.0.0.1:4310`) serving persisted run `04431c84-dbbf-48c4-814d-e924c8c1be82`; screenshot `06` replays the `7.00h` overnight run `6a6eff21`; screenshot `07` shows the isolated `DEMO MODE` Guided Demo:
+
+### 1. Operations Overview (`LIVE SHIFT` — `04431c84`)
+![Operations Overview showing verified repair KPIs, 5-agent workflow pipeline, SonarQube main baseline, and live event stream](docs/screenshots/01-operations-overview.png)
+
+### 2. Agent Control Room & Live Handoffs (`LIVE SHIFT` — `04431c84`)
+![Agent Control Room showing Sentinel, Investigator, Repair Engineer, Quality Guardian, and Morning Briefing cards with chronological handoffs](docs/screenshots/02-agent-control-room.png)
+
+### 3. Incident Explorer & 12-Question Evidence Passport (`LIVE SHIFT` — PR #2 Verified Facts)
+![Incident Explorer showing INC-20261219-c0ea1f9342d51fab and all 12 structured Evidence Passport cards with provenance badges](docs/screenshots/03-incident-explorer-passport.png)
+
+### 4. Recovery Timeline & Side-Effect Idempotency Journal (`LIVE SHIFT` — Real `taskkill` Recovery)
+![Recovery Timeline showing checkpoint before interruption, real SONAR_PENDING interruption, PR_READY resume in 97s, prevented duplicates, and side-effect journal](docs/screenshots/04-recovery-timeline.png)
+
+### 5. Morning Report (`Good morning, Pruthvi. Here is what happened while you were asleep.`)
+![Morning Report dashboard view showing PR #2 ready for review, SonarCloud 100% coverage conditions, regression failure diagnostic, and prioritized action tiers](docs/screenshots/05-morning-report.png)
+
+### 6. Replay Shift — Validated 7.00-Hour Run (`6a6eff21-5379-421a-aa54-8021036627b6`)
+![Replay Shift showing read-only playback at 51/51 of the validated 7.00h 42-poll overnight run with 5/7 regression checks and 2 timeouts](docs/screenshots/06-replay-7h-shift.png)
+
+### 7. Demo Sandbox & Interactive Guided Demo (`DEMO MODE · SIMULATED SANDBOX`)
+![Demo Sandbox Guided Demo Scene 1 clearly labeled DEMO MODE with isolated synthetic repair metrics](docs/screenshots/07-demo-sandbox.png)
 
 ---
 

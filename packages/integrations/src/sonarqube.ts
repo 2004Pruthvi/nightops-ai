@@ -6,13 +6,26 @@ import { deadlineMs, discardBody, httpUrl, jsonBody, safeText, withDeadline } fr
 export interface SonarSelector { pullRequest?: number | string; branch?: string; analysisId?: string }
 interface Scope { pullRequest?: number | string; branch?: string }
 interface SonarOptions { hostUrl?: string; organization: string; projectKey: string; token?: string; fetch?: typeof fetch; timeoutMs?: number }
-interface PollOptions { timeoutMs?: number; intervalMs?: number }
-const ceTaskSchema = z.object({ id: z.string().min(1), status: z.string(), analysisId: z.string().min(1).optional(), revision: CommitShaSchema.optional() });
+interface PollOptions {
+  timeoutMs?: number;
+  intervalMs?: number;
+  acceptableRevisions?: readonly string[] | (() => Promise<readonly string[]>);
+}
+const nonEmpty = z.string().trim().min(1);
+const ceTaskSchema = z.object({
+  id: z.string().min(1), status: z.string(), analysisId: z.string().min(1).optional(), revision: CommitShaSchema.optional(),
+  pullRequest: nonEmpty.optional(), submittedAt: nonEmpty.optional(), executedAt: nonEmpty.optional(),
+});
 type CeTask = z.infer<typeof ceTaskSchema>;
 type SonarResult<T> = { ok: true; data: T } | { ok: false; report: SonarReport };
-const nonEmpty = z.string().trim().min(1);
 const issueList = z.object({ issues: SonarReportSchema.shape.issues.unwrap() });
-const gate = z.object({ projectStatus: z.object({ status: z.string(), conditions: SonarReportSchema.shape.conditions }) });
+const gateCondition = z.object({
+  metricKey: z.string(), status: z.string(), actualValue: z.string().optional(), errorThreshold: z.string().optional(),
+});
+const gate = z.object({ projectStatus: z.object({ status: z.string(), conditions: z.array(gateCondition).optional() }) });
+const projectAnalyses = z.object({ analyses: z.array(z.object({ key: nonEmpty, revision: CommitShaSchema.optional() })) });
+const projectPullRequests = z.object({ pullRequests: z.array(z.object({ key: nonEmpty, analysisDate: nonEmpty.optional(),
+  commit: z.object({ sha: CommitShaSchema.optional() }).nullish() })) });
 const statuses = SonarReportSchema.shape.status;
 const metrics = { bugs: 'bugs', vulnerabilities: 'vulnerabilities', code_smells: 'codeSmells', coverage: 'coverage',
   duplicated_lines_density: 'duplicatedLinesDensity' } as const;
@@ -97,9 +110,11 @@ export class SonarQubeClient {
     const mapped = known.success && known.data !== 'WARN' ? known.data : ['NONE', 'IN_PROGRESS'].includes(status) ? 'PENDING' : 'UNAVAILABLE';
     return { status: mapped, notes: `SonarQube Quality Gate: ${safeText(status, this.token)}`,
       ...(selector?.analysisId ? { analysisId: selector.analysisId } : {}),
-      ...(conditions ? { conditions: conditions.map((entry) => ({ ...entry, metricKey: safeText(entry.metricKey, this.token),
-        status: safeText(entry.status, this.token), actualValue: entry.actualValue === undefined ? undefined : safeText(entry.actualValue, this.token),
-        errorThreshold: entry.errorThreshold === undefined ? undefined : safeText(entry.errorThreshold, this.token) })) } : {}) };
+      ...(conditions ? { conditions: conditions.map((entry) => ({
+        metricKey: safeText(entry.metricKey, this.token), status: safeText(entry.status, this.token),
+        ...(entry.actualValue === undefined ? {} : { actualValue: safeText(entry.actualValue, this.token) }),
+        ...(entry.errorThreshold === undefined ? {} : { errorThreshold: safeText(entry.errorThreshold, this.token) }),
+      })) } : {}) };
   }
 
   async searchOpenIssues(scope: Scope = {}) {
@@ -123,26 +138,79 @@ export class SonarQubeClient {
     return parsed.success ? { ok: true, data: parsed.data } : { ok: false, report: { status: 'UNAVAILABLE', notes: 'Invalid SonarQube measures' } };
   }
 
-  /** Only an analysis associated with this PR and exact pushed revision may authorize promotion. */
+  pullRequestUrl(pullRequest: number): string {
+    return new URL(`dashboard?id=${encodeURIComponent(this.projectKey)}&pullRequest=${String(pullRequest)}`, this.host).href;
+  }
+
+  private async getAnalysisRevision(pullRequest: number, candidate: CeTask, remaining: () => number): Promise<string | undefined> {
+    const { analysisId } = candidate;
+    const budget = remaining();
+    if (!analysisId || budget < 1) return undefined;
+    const prKey = String(pullRequest);
+    const result = await this.request('project_analyses/search',
+      { project: this.projectKey, pullRequest: prKey, ps: '5' }, projectAnalyses, budget);
+    if (!result.ok) return undefined;
+    const { analyses } = result.data;
+    const analysis = analyses.find(({ key }) => key === analysisId);
+    if (analysis?.revision !== undefined) return analysis.revision;
+
+    // The PR list only describes the latest analysis. SonarCloud can omit PR analyses from search entirely.
+    const canUsePrList = analyses[0]?.key === analysisId || (!analysis && candidate.pullRequest === prKey);
+    const fallbackBudget = remaining();
+    if (!canUsePrList || fallbackBudget < 1) return undefined;
+    const prs = await this.request('project_pull_requests/list', { project: this.projectKey }, projectPullRequests, fallbackBudget);
+    if (!prs.ok) return undefined;
+    const pr = prs.data.pullRequests.find(({ key }) => key === prKey);
+    if (!pr || !matchesAnalysisDate(pr.analysisDate, candidate.executedAt ?? candidate.submittedAt)) return undefined;
+    return pr.commit?.sha;
+  }
+
+  /** Only an analysis associated with this PR and an accepted revision may authorize promotion. */
   async pollPullRequestGate(pullRequest: number, revision: string, options: PollOptions = {}): Promise<SonarReport> {
-    CommitShaSchema.parse(revision);
-    const report = await poll(options, async (remaining) => {
-      const started = performance.now();
-      const activity = await this.getComponentCeActivity({ pullRequest }, remaining);
+    const extras = options.acceptableRevisions;
+    const accepted = new Set([CommitShaSchema.parse(revision), ...(typeof extras === 'function' ? [] : z.array(CommitShaSchema).parse(extras ?? []))]);
+    const pending: SonarReport = { status: 'PENDING', notes: 'Waiting for a SonarQube PR analysis of the pushed commit' };
+    const report = await poll(options, async (budget) => {
+      const end = performance.now() + budget;
+      const remaining = () => Math.floor(end - performance.now());
+      const activity = await this.getComponentCeActivity({ pullRequest }, budget);
       if (!activity.ok) return activity.report;
       const candidate = activity.data.current;
-      if (activity.data.queue.length || candidate?.revision !== revision) {
-        return { status: 'PENDING', notes: 'Waiting for a SonarQube PR analysis of the pushed commit' };
-      }
+      if (activity.data.queue.length || !candidate) return pending;
+      if (candidate.revision !== undefined && !accepted.has(candidate.revision)) return pending;
+
       const task = taskReport(candidate);
+      if (candidate.revision === undefined) {
+        if (!task.analysisId) return pending;
+        const recorded = await this.getAnalysisRevision(pullRequest, candidate, remaining);
+        if (!recorded) return pending;
+        if (!accepted.has(recorded)) {
+          const lookupBudget = remaining();
+          if (typeof extras !== 'function' || lookupBudget < 1) return pending;
+          try {
+            const additional = z.array(CommitShaSchema).parse(await withDeadline(lookupBudget, extras));
+            if (!additional.includes(recorded)) return pending;
+          } catch { return pending; }
+        }
+      }
       if (task.status !== 'OK' || !task.analysisId) return task;
-      const gateReport = await this.getQualityGateStatus({ analysisId: task.analysisId }, Math.max(1, remaining - Math.ceil(performance.now() - started)));
+      const gateBudget = remaining();
+      if (gateBudget < 1) return pending;
+      const gateReport = await this.getQualityGateStatus({ analysisId: task.analysisId }, gateBudget);
       return { ...gateReport, ceTaskId: candidate.id, analysisId: task.analysisId };
     });
-    if (!['ERROR', 'WARN'].includes(report.status)) return report;
+    const withLink = ['OK', 'ERROR', 'WARN'].includes(report.status) ? { ...report, gateUrl: this.pullRequestUrl(pullRequest) } : report;
+    if (!['ERROR', 'WARN'].includes(report.status)) return withLink;
     const issues = await this.searchOpenIssues({ pullRequest });
-    return issues.ok ? { ...report, issues: issues.data } : report;
+    return issues.ok ? { ...withLink, issues: issues.data } : withLink;
   }
+}
+
+function matchesAnalysisDate(analysisDate: string | undefined, ceDate: string | undefined): boolean {
+  const prTime = Date.parse(analysisDate ?? '');
+  const ceTime = Date.parse(ceDate ?? '');
+  // SonarCloud can truncate the PR analysis date to the minute.
+  return !Number.isFinite(prTime) || !Number.isFinite(ceTime) || Math.abs(prTime - ceTime) <= 180_000;
 }
 
 function taskReport(task: CeTask): SonarReport {

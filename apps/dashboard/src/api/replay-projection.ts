@@ -1,3 +1,4 @@
+import { discoveryTotals, summarizeRegressionChecks } from '../../../../packages/shared/src/shift-health.js';
 import { chronological, isReportEvent, SIX_HOURS_MS } from './events.js';
 import { projectAgents } from './replay-agents.js';
 import { projectIncidents } from './replay-incidents.js';
@@ -33,14 +34,19 @@ function telemetry(run: ReplayRun, bundle: ReplayRunBundle, events: RunEventReco
   const pollErrorsCount = Math.max(count('POLL_ERROR'), (summary?.pollCount ?? 0) - idleCycles - activeCycles);
   const pollsCompleted = idleCycles + activeCycles + pollErrorsCount;
   const schedulerStatus = status === 'RUNNING' ? events.at(-1)?.kind === 'poll.started' ? 'SCANNING' : 'WAITING' : status;
-  const recentPoll = events.findLast(({ kind }) => ['IDLE_POLL', 'ACTIVE_POLL', 'POLL_ERROR'].includes(kind));
+  const polls = events.filter(({ kind }) => ['IDLE_POLL', 'ACTIVE_POLL', 'POLL_ERROR'].includes(kind));
+  const recentPoll = polls.at(-1);
   const epoch = recentPoll?.details?.epochRunId;
+  const recordedChecks = recordedRegressions(events);
+  const summaryChecks = summary?.regressionChecks ?? [];
+  const regressionChecks = recordedChecks.length >= summaryChecks.length ? recordedChecks : summaryChecks;
   return { runId, mode, startedAtUtc, endedAtUtc, status, elapsedMs,
     plannedDurationMs: bundle.summary ? bundle.summary.targetDurationMinutes * 60_000 : null,
     lastCheckpointId: events.findLast(({ checkpointId }) => checkpointId !== undefined)?.checkpointId ?? null,
     lastCycleAtUtc: recentPoll?.timestamp ?? summary?.lastPollAtUtc ?? null, nextCycleAtUtc: null,
     pollIntervalSeconds: bundle.summary?.pollIntervalSeconds ?? null, pollsCompleted, idleCycles, activeCycles, pollErrorsCount,
-    regressionChecks: summary?.regressionChecks ?? recordedRegressions(events), lastSchedulerCheckpointId: typeof epoch === 'string' ? epoch : null,
+    ...discoveryTotals(polls), regressionChecks, regressionSummary: summarizeRegressionChecks(regressionChecks),
+    lastSchedulerCheckpointId: typeof epoch === 'string' ? epoch : null,
     schedulerStatus, healthySummary: `${String(pollsCompleted)} recorded scans · ${String(pollErrorsCount)} errors`,
     evidenceValidation: finalFrame ? bundle.evidenceValidation : { valid: false, counts: null, errors: [], elapsedMs, elapsedHours: elapsedMs / 3_600_000,
       actualElapsedMs: elapsedMs, meetsMinimumSixHours: elapsedMs >= SIX_HOURS_MS, mode,

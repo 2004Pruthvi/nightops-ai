@@ -14,6 +14,20 @@ type IncidentProps = Readonly<{ incident: IncidentDetails }>;
 const tabs = ['Overview', 'Root Cause', 'Agent Activity', 'Code Changes', 'Verification', 'SonarQube', 'Evidence Passport', 'Recovery', 'Human Review'] as const;
 type Tab = typeof tabs[number];
 
+function stageDurations(incident: IncidentDetails) {
+  const runs = incident.agentRuns.filter(({ status }) => status !== 'skipped');
+  const sum = (values: number[]) => {
+    const valid = values.filter((value) => Number.isFinite(value) && value >= 0);
+    return valid.length ? valid.reduce((total, value) => total + value, 0) : null;
+  };
+  const elapsed = (agent: string) => sum(runs.filter((run) => run.agent === agent)
+    .map(({ startedAtUtc, endedAtUtc }) => Date.parse(endedAtUtc) - Date.parse(startedAtUtc)));
+  const detection = runs.filter(({ agent }) => agent === 'investigator').map(({ startedAtUtc }) =>
+    Date.parse(startedAtUtc) - Date.parse(incident.detectedAtUtc)).filter((value) => Number.isFinite(value) && value >= 0);
+  return [['Detect → Investigate', detection.length ? Math.min(...detection) : null], ['Repair', elapsed('repair-engineer')],
+    ['Verification', elapsed('quality-guardian')], ['Recovery', sum(incident.recoveryEvents.map(({ recoveryDurationMs }) => recoveryDurationMs))]] as const;
+}
+
 function Overview({ incident }: IncidentProps) {
   const { input, passport, outcome, severity, detectedAtUtc } = incident;
   return <section className="incident-stack">
@@ -29,6 +43,9 @@ function Overview({ incident }: IncidentProps) {
       <dt>Failed (UTC)</dt><dd>{time(passport?.failedAtUtc ?? input.failedAtUtc)}</dd><dt>Detected (UTC)</dt><dd>{time(detectedAtUtc)}</dd>
       <dt>SonarQube issue keys</dt><dd>{incident.sonarIssueKeys.length ? incident.sonarIssueKeys.join(', ') : unknown}</dd>
     </dl>
+    <section><h4>Measured Stage Durations</h4><p className="muted">Recorded run time, summed across attempts where applicable.</p>
+      <dl className="facts">{stageDurations(incident).map(([label, ms]) => <div key={label}><dt>{label}</dt><dd>{duration(ms)}</dd></div>)}</dl>
+    </section>
     <h4>Recorded evidence excerpts</h4>
     {incident.sanitizedEvidence.length ? incident.sanitizedEvidence.map((excerpt, index) => <pre className="evidence"
       aria-label={`Incident evidence excerpt ${String(index + 1)}`} key={index}>{excerpt}</pre>) : <p>{unknown}</p>}
@@ -48,13 +65,22 @@ function RootCause({ incident }: IncidentProps) {
     <p>{root?.summary ?? plan?.probableRootCause ?? 'No root cause was recorded.'}</p>
     {citations.length > 0 && <><h4>Evidence citations</h4><ul className="plain-list">{citations.map(({ file, line, excerpt }, index) =>
       <li key={index}><code>{file}{line === undefined ? '' : `:${String(line)}`}</code><p>{excerpt}</p></li>)}</ul></>}
-    {plan && <p>Repair eligibility: <StatusBadge status={plan.repairEligibility} />{plan.escalationReason && <> · {plan.escalationReason}</>}</p>}
-    {passport?.repairSelectionRationale && <p>Repair selection: {passport.repairSelectionRationale}</p>}
+    <div className="report-grid">
+      <section className="passport-question"><h4>Repair Selection Decision</h4>
+        <p>Repair eligibility: {plan ? <StatusBadge status={plan.repairEligibility} /> : unknown}</p>
+        {passport?.repairSelectionRationale && <p>{passport.repairSelectionRationale}</p>}
+        {plan?.escalationReason && <p>Escalation reason: {plan.escalationReason}</p>}
+      </section>
+      <section className="passport-question"><h4>Omega Memory Reuse Evidence</h4>
+        {plan?.similarMemoryIds.length ? <><p>Recalled memory IDs: {plan.similarMemoryIds.length}</p>
+          <ul className="plain-list">{[...new Set(plan.similarMemoryIds)].map((id) => <li key={id}><code>{id}</code></li>)}</ul></>
+          : <p>No recalled memory IDs were recorded.</p>}
+      </section>
+    </div>
     {remedies && <dl className="facts"><dt>Target files</dt><dd>{remedies.targetFiles.join(', ') || unknown}</dd>
       <dt>Expected checks</dt><dd>{remedies.expectedChecks.join(', ') || unknown}</dd>
       <dt>Constraints</dt><dd>{remedies.constraints.join(', ') || unknown}</dd>
-      <dt>Protected paths</dt><dd>{remedies.doNotTouch.join(', ') || unknown}</dd>
-      <dt>Related memories</dt><dd>{plan.similarMemoryIds.join(', ') || unknown}</dd></dl>}
+      <dt>Protected paths</dt><dd>{remedies.doNotTouch.join(', ') || unknown}</dd></dl>}
   </section>;
 }
 
@@ -112,10 +138,13 @@ function IncidentRecovery({ incident }: IncidentProps) {
       body: <><strong>Checkpoint saved · {checkpoint.currentStage}</strong><p><code>{checkpoint.checkpointId}</code> · Attempt {checkpoint.attempt}</p></>,
     })),
     ...groups.map((event, index) => ({ at: event.detectedAtUtc, key: `recovery:${String(index)}`,
-      body: <><strong>Crash interruption: {event.interruptedStage}</strong><p>Restart recorded · {duration(event.recoveryDurationMs)}</p>
-        <p>Resumed stage: {event.resumed ?? unknown} · Checkpoint: <code>{event.resumedFromCheckpointId ?? unknown}</code></p>
-        {event.duplicatesPrevented.length > 0 && <p>Duplicates prevented: {event.duplicatesPrevented.join(', ')}</p>}
-        {event.effects.length > 0 && <p>Reconciled side effects: {event.effects.join(', ')}</p>}
+      body: <><h4>Before Interruption</h4><p>Checkpoint used to resume: <code>{event.resumedFromCheckpointId ?? unknown}</code></p>
+        <h4>Interruption</h4><p>Crash interruption: {event.interruptedStage}</p>
+        <h4>After Restart &amp; Reconciled Effects</h4>
+        <p>Resumed stage: {event.resumed ?? unknown} · Recovery duration: {duration(event.recoveryDurationMs)}</p>
+        <p>Duplicates prevented: {event.duplicatesPrevented.join(', ') || unknown}</p>
+        <p>Reconciled side effects: {event.effects.join(', ') || unknown}</p>
+        <h4>Final Outcome</h4><p>{groups.length === index + 1 ? incident.outcome ?? unknown : unknown}</p>
       </>,
     })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

@@ -1,6 +1,6 @@
 import type { DashboardMode } from '../api/types.js';
-import { unknown } from '../components/ui.js';
-import { describeValidation, noAutoMerge, prioritizedActions, reportElapsed, reportMetrics, reportSource,
+import { duration, unknown } from '../components/ui.js';
+import { describeValidation, measuredFacts, monitoringFacts, noAutoMerge, prioritizedActions, regressionFacts, regressionResult, reportElapsed, reportMetrics, reportSource,
   type Report, type ReportValidation } from './morning-report-model.js';
 
 export const reportFormats = { md: 'Markdown', json: 'JSON', html: 'HTML' } as const;
@@ -8,6 +8,8 @@ export type ReportFormat = keyof typeof reportFormats;
 const contentTypes = { md: 'text/markdown', json: 'application/json', html: 'text/html' };
 
 interface Snapshot { mode: DashboardMode; report: Report; validation: ReportValidation }
+
+const factRows = (facts: readonly (readonly [string, string | number])[]) => facts.map(([label, value]) => `${label}: ${String(value)}`);
 
 function summaryRows({ mode, report, validation }: Snapshot): string[] {
   return [reportSource(mode, report), `Run: ${report.runId} (${report.mode})`,
@@ -19,13 +21,21 @@ function summaryRows({ mode, report, validation }: Snapshot): string[] {
 
 export function executiveSummary(snapshot: Snapshot): string {
   const actions = prioritizedActions(snapshot.report).slice(0, 2).flatMap(({ title, entries }) => entries.map(({ id, detail }) => `${title}: ${id} · ${detail}`));
-  return [snapshot.report.headline, ...summaryRows(snapshot), ...actions].join('\n');
+  const { report } = snapshot;
+  return [report.headline, ...summaryRows(snapshot), ...(report.executiveSummary ? [report.executiveSummary] : []),
+    ...factRows(monitoringFacts(report)), ...factRows(regressionFacts(report)), 'Measured Stage Durations (Averages)',
+    ...factRows(measuredFacts(report)), ...actions].join('\n');
 }
 
 function reportSections({ report, validation }: Snapshot) {
   const incident = ({ incidentId, repository, outcomeStage, failure, rootCause }: Report['unresolvedIncidents'][number]) =>
     `${incidentId} (${repository}) · ${outcomeStage} · ${failure} · Probable cause (${rootCause.confidence ?? unknown} confidence): ${rootCause.summary}`;
   return [
+    ...(report.executiveSummary ? [{ title: 'Executive Summary', rows: [report.executiveSummary] }] : []),
+    { title: 'Monitoring & Regression Health', rows: [...factRows(monitoringFacts(report)), ...factRows(regressionFacts(report)),
+      ...(report.regressionSummary?.checks ?? []).map((check) => `${check.timestamp} · ${regressionResult(check)} · ${duration(check.durationMs)} · ` +
+        `Exit code: ${String(check.exitCode)}${check.diagnosticTail ? ` · Redacted diagnostic tail: ${check.diagnosticTail}` : ''}`)] },
+    { title: 'Measured Stage Durations (Averages)', rows: factRows(measuredFacts(report)) },
     { title: 'Evidence validation notes', rows: validation?.errors ?? [] },
     ...prioritizedActions(report).map(({ title, description, entries }) => ({ title, description,
       rows: entries.map(({ id, detail, checklist }) => [`${id} · ${detail}`, ...checklist].join(' · ')) })),
@@ -64,7 +74,10 @@ export function serializeReport(snapshot: Snapshot, format: ReportFormat): strin
   if (format === 'md') {
     const list = (rows: string[]) => rows.map((item) => `- ${markdown(item)}`).join('\n') || '_None recorded._';
     const body = sections.map((section) => `## ${section.title}\n\n${'description' in section ? `${markdown(section.description)}\n\n` : ''}${list(section.rows)}`);
-    return [`# ${markdown(report.headline)}`, list(summaryRows(snapshot)), ...body, ''].join('\n\n');
+    const diffs = report.fixedIncidents.flatMap(({ incidentId, unifiedDiff }) => unifiedDiff === null ? [] : [
+      `### ${markdown(incidentId)} · Proposed diff\n\n${unifiedDiff.split(/\r?\n/).map((line) => `    ${line}`).join('\n')}`,
+    ]);
+    return [`# ${markdown(report.headline)}`, list(summaryRows(snapshot)), ...body, ...(diffs.length ? ['## Proposed diffs', ...diffs] : []), ''].join('\n\n');
   }
   const list = (rows: string[]) => rows.length ? `<ul>${rows.map((row) => `<li>${escapeHtml(row)}</li>`).join('')}</ul>` : '<p>None recorded.</p>';
   const body = sections.map((section) => `<section><h2>${escapeHtml(section.title)}</h2>` +

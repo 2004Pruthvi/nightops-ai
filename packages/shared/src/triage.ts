@@ -72,7 +72,10 @@ const count = z.int().nonnegative();
 export const RegressionCheckRecordSchema = z.strictObject({
   timestamp, durationMs: count, exitCode: z.int(), timedOut: z.boolean(),
   counts: z.strictObject({ passed: count, failed: count, skipped: count }).nullable(),
+  failureKind: z.enum(['NONE', 'TIMEOUT', 'TEST_FAILURE']).optional(),
+  diagnosticTail: z.string().max(1_024).optional(),
 });
+
 export const ShiftSummarySchema = ShiftRunSchema.extend({
   targetDurationMinutes: z.number().positive(),
   pollIntervalSeconds: z.number().positive(),
@@ -100,6 +103,12 @@ export type InvestigationPlan = z.infer<typeof InvestigationPlanSchema>;
 export type ShiftRun = z.infer<typeof ShiftRunSchema>;
 export type ShiftSummary = z.infer<typeof ShiftSummarySchema>;
 export type RegressionCheckRecord = z.infer<typeof RegressionCheckRecordSchema>;
+
+export function regressionCheckEventFields({ timestamp, durationMs, details }: RunEventRecord) {
+  return { timestamp, durationMs, exitCode: details?.exitCode, timedOut: details?.timedOut, counts: details?.counts,
+    ...(details?.failureKind !== undefined ? { failureKind: details.failureKind } : {}),
+    ...(details?.diagnosticTail !== undefined ? { diagnosticTail: details.diagnosticTail } : {}) };
+}
 export type RecoveryEvent = z.infer<typeof RecoveryEventSchema>;
 export type RunEventRecord = z.infer<typeof RunEventRecordSchema>;
 export type SideEffectRecord = z.infer<typeof SideEffectRecordSchema>;

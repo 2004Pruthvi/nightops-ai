@@ -321,6 +321,8 @@ it('only probes integrations on request and exports redacted, matching live JSON
     const unavailable = await app.inject('/api/integrations?probe=1');
     expect(unavailable.statusCode).toBe(200);
     expect(unavailable.body).not.toContain(token);
+    expect(unavailable.json<IntegrationsStatus>()).toMatchObject({ github: { status: 'DEGRADED' },
+      sonarqube: { status: 'DEGRADED' } });
     const exported = await app.inject(`/api/logs/export?runId=${runId}`);
     expect(exported.headers['content-disposition']).toBe('attachment; filename="nightops-sanitized-events.jsonl"');
     expect(exported.body).not.toContain(token);
@@ -337,6 +339,26 @@ function liveFiles() {
     return [entry, statSync(path).isFile() ? readFileSync(path).toString('base64') : null] as const;
   });
 }
+
+it('enriches legacy timeout reports in both routes without changing files', async () => {
+  const { runId, last, eventsPath } = runningShift();
+  const initial = (await app.inject('/api/morning-report')).json<MorningReportView>().report;
+  if (!initial) throw new Error('Missing composed report');
+  const legacy = { ...initial, monitoringSummary: undefined, regressionSummary: undefined, executiveSummary: undefined };
+  mkdirSync(reportsDir, { recursive: true });
+  for (const directory of [reportsDir, join(runsDir, runId)]) writeFileSync(join(directory, 'morning-report.json'), JSON.stringify(legacy));
+  appendFileSync(eventsPath, `${JSON.stringify({ runId, timestamp: last, kind: 'regression.checked', durationMs: 123,
+    details: { exitCode: 1, timedOut: true, counts: null, diagnosticTail: 'ghp_fixture123' } })}\n`);
+  const before = liveFiles();
+  for (const path of ['/api/morning-report', `/api/replay/runs/${runId}`]) {
+    const result = await app.inject(path);
+    expect(result.statusCode).toBe(200);
+    expect(result.json<MorningReportView>()).toMatchObject({ report: { monitoringSummary: { idlePolls: 1 },
+      regressionSummary: { passed: 1, failed: 1, timedOut: 1, consecutiveFailures: 1 }, shiftRecommendedActions: [expect.stringContaining('timeouts')] } });
+    expect(result.body).not.toContain('fixture123');
+  }
+  expect(liveFiles()).toEqual(before);
+});
 
 it('replays run evidence without touching live files or opening a missing DB', async () => {
   const { shift, incident } = sample();

@@ -68,13 +68,23 @@ function IntegrationPanel({ overview, integrations, error }: Readonly<{ overview
   const entries: IntegrationsStatus[keyof IntegrationsStatus][] = integrations
     ? [integrations.github, integrations.sonarqube, integrations.omega, integrations.tirion] : overview.integrationsSummary;
   const baseline = integrations?.sonarqube.mainBaseline;
-  const checks = overview.shift?.regressionChecks ?? [];
-  const passing = checks.filter(({ exitCode, timedOut }) => exitCode === 0 && !timedOut).length;
+  const { shift } = overview;
+  const regression = shift?.regressionSummary;
   return <Panel title="Repositories & Sponsor Integration Health">
     {overview.repositories.length ? <ul className="plain-list">{overview.repositories.map((item) => <li key={item.repository}>
       <strong>{item.repository}</strong> <StatusBadge status={item.status} /> · Last scan: {time(item.lastScanAtUtc)}
       {item.lastError && <p className="bad">{item.lastError}</p>}</li>)}</ul> : <p>No repository scan data recorded.</p>}
-    <p>Hourly regression checks: {checks.length ? `${String(passing)} passed of ${String(checks.length)}` : 'N/A — no checks recorded'}</p>
+    <dl className="facts">
+      <dt>Next scan (UTC)</dt><dd>{shift?.nextCycleAtUtc ? <time dateTime={shift.nextCycleAtUtc}>{time(shift.nextCycleAtUtc)}</time> : unknown}</dd>
+      {shift?.workflowsInspected != null && <><dt>Workflows inspected (latest recorded scan)</dt><dd>{shift.workflowsInspected}</dd></>}
+      {shift?.sonarIssuesExamined != null && <><dt>Sonar issues examined (latest recorded scan)</dt><dd>{shift.sonarIssuesExamined}</dd></>}
+    </dl>
+    <p>Hourly regression checks: {regression?.total ? `${String(regression.passed)} passed of ${String(regression.total)}` : 'N/A — no checks recorded'}</p>
+    {regression && regression.total > 0 && <dl className="facts">
+      <dt>Failed (including timeouts)</dt><dd>{regression.failed}</dd><dt>Timed out</dt><dd>{regression.timedOut}</dd>
+      <dt>Consecutive failures</dt><dd>{regression.consecutiveFailures}</dd>
+      <dt>Last passed (UTC)</dt><dd>{regression.lastPassedAtUtc ? <time dateTime={regression.lastPassedAtUtc}>{time(regression.lastPassedAtUtc)}</time> : unknown}</dd>
+    </dl>}
     <ul className="plain-list integrations">{entries.map((entry) => <li key={entry.id}><strong>{integrationNames[entry.id]}</strong> <StatusBadge status={entry.status} />
       <p>{entry.details}</p>{entry.lastError && <p className="warn">{entry.lastError}</p>}</li>)}</ul>
     {!entries.length && <p>Integration health was not recorded for this view.</p>}{error && <p className="warn">Integration probe unavailable. Showing recorded status only.</p>}

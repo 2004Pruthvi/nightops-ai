@@ -60,7 +60,36 @@ export function prioritizedActions(report: Report) {
   for (const [id, checklist] of checklists) {
     if (checklist.length) all.review.push({ id, detail: 'Recorded checklist', checklist: [...new Set(checklist)] });
   }
+  for (const [index, detail] of [...new Set(report.shiftRecommendedActions)].entries()) {
+    if (!detail.trim()) continue;
+    const tier = report.regressionSummary?.failed ? 'critical' : 'review';
+    all[tier].push({ id: `Shift action ${String(index + 1)}`, detail, checklist: [] });
+  }
   return priorities.map(([key, title, description]) => ({ key, title, description, entries: all[key] }));
+}
+
+export function monitoringFacts(report: Report) {
+  const m = report.monitoringSummary;
+  return m ? [['Repositories', m.repositories.join(', ') || unknown], ['Polls completed', m.pollsCompleted], ['Idle polls', m.idlePolls],
+    ['Active polls', m.activePolls], ['Poll errors', m.pollErrors], ['Workflows inspected', m.workflowsInspected], ['Jobs inspected', m.jobsInspected],
+    ['Sonar issues examined', m.sonarIssuesExamined], ['Ignored reasons', Object.entries(m.ignoredReasons).map(([reason, count]) => `${reason}: ${String(count)}`).join(', ') || unknown]] as const : [];
+}
+
+export function regressionFacts(report: Report) {
+  const r = report.regressionSummary;
+  return r ? [['Regression checks', r.total], ['Passed', r.passed], ['Failed (including timeouts)', r.failed], ['Timed out', r.timedOut],
+    ['Consecutive failures', r.consecutiveFailures], ['Recovered after failure', r.recoveredAfterFailure ? 'Yes' : 'No'],
+    ['Last passed (UTC)', r.lastPassedAtUtc ?? unknown]] as const : [];
+}
+
+export function measuredFacts(report: Report) {
+  const m = report.measuredDurationsMs;
+  return [['Detect → Investigate', duration(m?.avgDetectToInvestigateMs)], ['Repair', duration(m?.avgRepairMs)],
+    ['Verification', duration(m?.avgVerifyMs)], ['Recovery', duration(m?.avgRecoveryMs)]] as const;
+}
+
+export function regressionResult(check: NonNullable<Report['regressionSummary']>['checks'][number]) {
+  return check.timedOut ? 'Timed out' : check.exitCode === 0 ? 'Passed' : 'Failed';
 }
 
 export interface ReportCount { stage: string; count: number }

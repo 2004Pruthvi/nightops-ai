@@ -15,6 +15,7 @@ export interface PipelineOptions extends TriageOptions {
   qualityGuardianModel: ModelProvider;
   morningBriefingModel: ModelProvider;
   reportsDir?: string;
+  repositories?: readonly string[] | undefined;
 }
 
 const remediationStages = new Set<IncidentRecord['currentStage']>([
@@ -107,13 +108,13 @@ export class NightOpsPipelineCoordinator {
   }
 
   private async brief(log: RunLogWriter, close: boolean, mode: ShiftRun['mode']): Promise<MorningReport> {
-    const { database, morningBriefingModel, reportsDir = 'reports' } = this.options;
+    const { database, morningBriefingModel, reportsDir = 'reports', runsDir, repositories } = this.options;
     const { runId } = log;
     const state: { report?: MorningReport; lessons?: Promise<number>; lessonsDone: boolean; written: boolean } = {
       lessonsDone: false, written: false,
     };
     const agent = createMorningBriefingAgent(morningBriefingModel.id, {
-      readShift: () => state.report ??= composeMorningReport(database, runId),
+      readShift: () => state.report ??= composeMorningReport(database, runId, undefined, undefined, { runsDir, repositories }),
       storeLessons: async () => {
         if (!state.report) throw new Error('Read the persisted shift first');
         const stored = await (state.lessons ??= this.storeLessons(runId));

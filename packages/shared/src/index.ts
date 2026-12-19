@@ -5,5 +5,6 @@ export * from './logger.js';
 export * from './redaction.js';
 export * from './remediation.js';
 export * from './reporting.js';
+export * from './shift-health.js';
 export * from './state-machine.js';
 export * from './triage.js';

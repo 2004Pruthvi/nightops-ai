@@ -6,13 +6,38 @@
 main{max-width:72rem;margin:auto;padding:2rem} section,header{background:#10161D;border:1px solid #263340;border-radius:.75rem;margin:1rem 0;padding:1rem 1.5rem}
 h1{color:#40E59A}h2{color:#38BDF8}.demo{border:1px solid #F87171;color:#F5B942;background:#151E27;padding:.75rem;font-weight:bold}
 pre{background:#151E27;border:1px solid #263340;overflow:auto;padding:1rem} li{overflow-wrap:anywhere;margin-block:.35rem}
+@media print{ :root{color-scheme:light;background:#fff;color:#111} main{max-width:none;padding:0}
+header,section,pre,.demo{background:#fff;color:#111;border-color:#aaa} h1,h2{color:#111;break-after:avoid}
+li{break-inside:avoid} pre{white-space:pre-wrap;overflow-wrap:anywhere} }
 </style></head><body><main><header><h1>Good morning, Pruthvi. Here is what happened while you were asleep.</h1>
-<ul><li>Run: 6a6eff21-5379-421a-aa54-8021036627b6 (SHIFT)</li><li>Started: 2026-12-18T11:56:53.854Z</li><li>Ended: 2026-12-18T18:56:53.873Z</li><li>Elapsed: 25200019 ms</li><li>Generated: 2026-12-18T18:56:53.874Z</li><li>Incidents: 0 total, 0 with verified repairs, 0 unresolved, 0 without passports. Ready PRs: 0. Recoveries: 0.</li></ul></header>
-<section><h2>Verified repairs</h2><p>None recorded.</p></section>
+<ul><li>Run: 04431c84-dbbf-48c4-814d-e924c8c1be82 (SHIFT)</li><li>Started: 2026-12-19T07:23:37.704Z</li><li>Ended: 2026-12-19T07:47:40.453Z</li><li>Elapsed: 1442749 ms</li><li>Generated: 2026-12-19T07:47:40.453Z</li><li>Incidents: 1 total, 1 with verified repairs, 0 unresolved, 0 without passports. Ready PRs: 1. Recoveries: 1.</li></ul></header>
+<section><h2>Executive Summary</h2><ul><li>Incidents: 1 recorded, 1 with verified repairs, 0 unresolved, 0 in progress. Ready PRs: 1. Recoveries: 1. No completed monitoring polls were recorded. Regression checks: 0 passed, 1 failed (0 timed out).</li></ul></section>
+<section><h2>Shift & Regression Health</h2><ul><li>Repositories (configured or recorded): 2004pruthvi/nightops-ai.</li><li>Polls: 0 completed, 0 idle, 0 active, 0 errors.</li><li>Recorded inspections: 0 workflows, 0 jobs, 0 SonarQube issues.</li><li>Regression checks: 1 total, 0 passed, 1 failed (0 timed out); 1 consecutive failures at close.</li><li>Last passed: Not recorded. Passed after failure: No.</li><li>2026-12-19T07:47:39.868Z: TEST_FAILURE (106626 ms, exit 1). Diagnostic: 3m=&gt;[39m {
+    [90m 40|[39m   const summary = calculateDeploymentMetrics([event({ requests: 100, e…
+    [90m 41|[39m   expect(calculateErrorBudgetRemaining(summary, 0.05)).toBeCloseTo(0.0…
+    [90m   |[39m                                                        [31m^[39m
+    [90m 42|[39m   expect(calculateErrorBudgetRemaining(calculateDeploymentMetrics([]))…
+    [90m 43|[39m   expect(() =&gt; calculateErrorBudgetRemaining(summary, 0)).toThrow(Rang…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m</li></ul></section>
+<section><h2>Measured Execution Durations</h2><ul><li>Average detect to investigate: 21457 ms</li><li>Average repair: 296982 ms</li><li>Average verification: Not recorded</li><li>Average recovery: 97670 ms</li></ul></section>
+<section><h2>Shift Recommended Actions</h2><ul><li>Inspect failed regression checks and rerun the failing tests.</li></ul></section>
+<section><h2>Verified repairs</h2><ul><li>INC-20261219-c0ea1f9342d51fab (2004pruthvi/nightops-ai) — PR_READY: CI: verify. Probable cause: Unverified hypothesis: In sandbox/deployment-service/src/metrics.ts, calculateErrorBudgetRemaining adds maxErrorRate and metrics.errorRate (maxErrorRate + metrics.errorRate) instead of subtracting the current traffic error rate from the maximum allowed error rate (maxErrorRate - metrics.errorRate), causing the remaining error budget calculation to be incorrect. (confidence: high). Files: sandbox/deployment-service/src/metrics.ts. Tests before: 224 passed, 2 failed. Tests after: 238 passed, 0 failed.</li></ul></section>
 <section><h2>Unresolved incidents</h2><p>None recorded.</p></section>
 <section><h2>Incidents without passports</h2><p>None recorded.</p></section>
-<section><h2>Ready for human review (not merged by NightOps)</h2><p>None recorded.</p></section>
-<section><h2>SonarQube quality gates</h2><p>None recorded.</p></section>
-<section><h2>Recovery events</h2><p>None recorded.</p></section>
-<section><h2>Next recommended actions</h2><p>None recorded.</p></section>
-</main></body></html>
+<section><h2>Ready for human review (not merged by NightOps)</h2><ul><li>2004pruthvi/nightops-ai PR #2 (INC-20261219-c0ea1f9342d51fab): https://github.com/2004Pruthvi/nightops-ai/pull/2</li></ul></section>
+<section><h2>SonarQube quality gates</h2><ul><li>INC-20261219-c0ea1f9342d51fab: OK. SonarQube Quality Gate: OK Analysis: 05745b97-0e5a-4209-ba42-847c3132ca61; CE task: AaKNQ3QQaNQeS-asnMM5. Gate: https://sonarcloud.io/dashboard?id=2004pruthvi_nightops-ai&amp;pullRequest=2. new_reliability_rating: OK (1; threshold 1). new_security_rating: OK (1; threshold 1). new_maintainability_rating: OK (1; threshold 1). new_coverage: OK (100.0; threshold 80). new_duplicated_lines_density: OK (0.0; threshold 3). new_security_hotspots_reviewed: OK (100.0; threshold 100).</li></ul></section>
+<section><h2>Recovery events</h2><ul><li>INC-20261219-c0ea1f9342d51fab at 2026-12-19T07:44:09.346Z: SONAR_PENDING → PR_READY (97670 ms, checkpoint: remediation:INC-20261219-c0ea1f9342d51fab:a2:SONAR_PENDING). Duplicates prevented: sentinel, investigator, tirion.</li></ul></section>
+<section><h2>Next recommended actions</h2><ul><li>INC-20261219-c0ea1f9342d51fab: Review the proposed patch and its verification evidence before considering a merge.</li></ul></section>
+<section><h2>Proposed diffs</h2><details><summary>INC-20261219-c0ea1f9342d51fab — proposed diff</summary><pre>diff --git a/sandbox/deployment-service/src/metrics.ts b/sandbox/deployment-service/src/metrics.ts
+index 80329d6..2c7c616 100644
+--- a/sandbox/deployment-service/src/metrics.ts
++++ b/sandbox/deployment-service/src/metrics.ts
+@@ -49,5 +49,5 @@ export function calculateErrorBudgetRemaining(metrics: DeploymentMetrics, maxErr
+   if (!Number.isFinite(maxErrorRate) || maxErrorRate &lt;= 0 || maxErrorRate &gt; 1) {
+     throw new RangeError(&#39;Error budget threshold must be in (0, 1]&#39;);
+   }
+-  return Math.max(0, maxErrorRate + metrics.errorRate);
++  return Math.max(0, maxErrorRate - metrics.errorRate);
+ }
+</pre></details></section></main></body></html>
