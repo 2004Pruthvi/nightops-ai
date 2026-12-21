@@ -370,6 +370,16 @@ See [docs/SECURITY.md](docs/SECURITY.md) for full details:
 
 ---
 
+## AI Tools Used
+
+- **Sonar Tirion (`tirion.exe` `v0.4.0.980`):** Primary coding agent used to scaffold the monorepo, implement core packages, workers, Omega workflows, tests, and the React dashboard, remediate SonarQube Cloud findings, and generate bounded runtime patches inside isolated `git worktree` sandboxes ([docs/TIRION_PROMPTS.md](docs/TIRION_PROMPTS.md)).
+- **Future AGI Omega (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory` `1.4.2`):** Runtime multi-agent framework orchestrating the five agents, durable workflow checkpoints (`node:sqlite`), Living Memory (`SqliteBrainMemoryBackend`), sandboxed subagent execution (`LocalSandbox`), and secret-redaction guardrails.
+- **Google Gemini (`google:gemini-3.5-flash-lite`):** Cloud LLM provider powering Omega agents during live end-to-end remediation and crash-recovery validation (`runs/04431c84-dbbf-48c4-814d-e924c8c1be82`).
+- **Ollama (`ollama:qwen2.5-coder:3b` / `qwen2.5-coder:7b`):** Local open-weights LLM runtime configured for zero-API-cost offline and 7-hour unattended overnight execution (`runs/6a6eff21-5379-421a-aa54-8021036627b6`).
+- **Google Antigravity:** Supplementary AI tool used for architecture design, task coordination, test/browser QA verification, and documentation auditing (while substantive codebase implementation and repairs were executed through Tirion).
+
+---
+
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE).
