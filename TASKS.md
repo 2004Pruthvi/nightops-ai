@@ -20,7 +20,7 @@
 | Phase 7 | Genuine 7-Hour Unattended Shift Execution (`runs/<run-id>/`) | **NightOps Worker** | `[x]` Completed (`runs/6a6eff21-5379-421a-aa54-8021036627b6`, `7.00h`, `42` polls, `validate:run` exit `0`) |
 | Phase 8 | SRE Command Center Dashboard & Morning Report | **Tirion** | `[x]` Completed (`Live / Replay / Demo`, `Guided Demo`, `8/8` Playwright E2E) |
 | Phase 9 | Full Test Suite (>=85% Core Coverage) & Live E2E Remediation + Recovery | **Tirion** + Pruthvi QA | `[x]` Completed (`27/27` files / `278/278` tests, `88.32%` stmts / `91.94%` lines, live Ready PR `#2` + live `taskkill` recovery `04431c84`) |
-| Phase 10 | Submission Docs, Demo Playbook & Final Review | Pruthvi + **Tirion** | `[x]` Docs, Runbooks & Screenshots Ready (`<= 3m` video recording pending user action) |
+| Phase 10 | Submission Docs, Screenshots & Verification | Pruthvi + **Tirion** | `[~]` Docs & Screenshots Ready (`<= 3m` video recording pending) |
 
 ---
 
@@ -78,7 +78,7 @@
 ### Phase 7 — Genuine 6+ Hour Unattended Overnight Run
 - [x] Implement overnight scheduler (`NightOpsShiftScheduler` via Omega `DurableRunDueTaskScheduler` / `DurableRunController` + `SqliteDurableRunStore`, default 7h target / 10 min polling cadence) + live GitHub/Sonar discovery (`discoverRepositoryFailures`) + append-only `runs/<run-id>/{events.jsonl,recovery.jsonl,summary.json,incidents/*.json,morning-report.md}` and `runs/night-shift.log` (`packages/workflows/src/{scheduler,discovery}.ts`, `apps/worker/src/{index,cli}.ts`, `packages/persistence/src/run-log.ts`).
 - [x] Implement `scripts/validate-run-evidence.ts` & `packages/reporting/src/evidence-validator.ts` (`npm run validate:run`) to audit monotonic UTC timestamps, elapsed duration (>=6h), `DEMO` exclusion, credential redaction, and work summary.
-- [ ] Launch genuine >= 6-hour (7h target) unattended run early against target repository and preserve complete evidence in `runs/`.
+- [x] Launch genuine >= 6-hour (7h target) unattended run and preserve complete evidence in `runs/` (`runs/6a6eff21-5379-421a-aa54-8021036627b6`, `7.00h`, `42` polls, validated exit `0`).
 
 ### Phase 8 — SRE Command Center Dashboard & Demo Mode (Tirion)
 - [x] Implement Fastify API + SSE live event stream backed strictly by SQLite + `runs/` records (plus pause/stop control & human approval status actions).
@@ -94,6 +94,6 @@
 
 ### Phase 10 — Documentation, Demo Video & Final Submission
 - [x] Finalize `README.md`, `docs/DEMO.md` (<=3-minute timed script), `docs/FEEDBACK.md` (honest observed behavior vs improvements for Tirion & Omega), and `docs/SUBMISSION.md`, plus update `docs/JUDGING.md`.
-- [~] Capture screenshots of working dashboard (`docs/screenshots/01..05.png` captured cleanly; SonarQube Quality Gate & verified PR screenshots pending after >=6h run).
+- [x] Capture screenshots of working dashboard (`docs/screenshots/01..07.png` across Live `04431c84`, 7h Replay `6a6eff21`, and Demo Sandbox).
 - [x] Draft optional LinkedIn & X posts in `docs/SUBMISSION.md` (do NOT publish automatically).
 - [x] Final judge clone-and-run clean verification (`npm ci`, `typecheck`, `lint`, `test:coverage`, `test:recovery`, `build`, `test:e2e`, `validate:run --help`, isolated `demo`).
