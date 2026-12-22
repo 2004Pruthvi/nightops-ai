@@ -1,0 +1,106 @@
+{
+  "runId": "25423666-6851-4847-9bab-4db2870c124f",
+  "mode": "SHIFT",
+  "status": "COMPLETED",
+  "startedAtUtc": "2026-12-22T11:49:03.803Z",
+  "endedAtUtc": "2026-12-22T18:49:04.015Z",
+  "targetDurationMinutes": 420,
+  "pollIntervalSeconds": 600,
+  "lastPollAtUtc": "2026-12-22T18:43:05.969Z",
+  "pollCount": 42,
+  "idlePollCount": 42,
+  "activePollCount": 0,
+  "regressionChecks": [
+    {
+      "timestamp": "2026-12-22T12:40:56.575Z",
+      "durationMs": 73617,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 229,
+        "failed": 0,
+        "skipped": 0
+      },
+      "failureKind": "NONE"
+    },
+    {
+      "timestamp": "2026-12-22T13:41:25.212Z",
+      "durationMs": 73311,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 229,
+        "failed": 0,
+        "skipped": 0
+      },
+      "failureKind": "NONE"
+    },
+    {
+      "timestamp": "2026-12-22T14:42:50.530Z",
+      "durationMs": 122724,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 229,
+        "failed": 0,
+        "skipped": 0
+      },
+      "failureKind": "NONE"
+    },
+    {
+      "timestamp": "2026-12-22T15:42:19.470Z",
+      "durationMs": 58764,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 229,
+        "failed": 0,
+        "skipped": 0
+      },
+      "failureKind": "NONE"
+    },
+    {
+      "timestamp": "2026-12-22T16:42:54.957Z",
+      "durationMs": 61389,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 229,
+        "failed": 0,
+        "skipped": 0
+      },
+      "failureKind": "NONE"
+    },
+    {
+      "timestamp": "2026-12-22T17:45:09.463Z",
+      "durationMs": 161555,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 229,
+        "failed": 0,
+        "skipped": 0
+      },
+      "failureKind": "NONE"
+    },
+    {
+      "timestamp": "2026-12-22T18:44:40.660Z",
+      "durationMs": 94662,
+      "exitCode": 0,
+      "timedOut": false,
+      "counts": {
+        "passed": 229,
+        "failed": 0,
+        "skipped": 0
+      },
+      "failureKind": "NONE"
+    }
+  ],
+  "counts": {
+    "incidentsTotal": 0,
+    "repairsVerified": 0,
+    "recoveryEvents": 0,
+    "agentActions": 0
+  },
+  "incidents": []
+}

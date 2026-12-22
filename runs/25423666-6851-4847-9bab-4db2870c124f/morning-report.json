@@ -1,0 +1,142 @@
+{
+  "runId": "25423666-6851-4847-9bab-4db2870c124f",
+  "mode": "SHIFT",
+  "startedAtUtc": "2026-12-22T11:49:03.803Z",
+  "endedAtUtc": "2026-12-22T18:49:04.015Z",
+  "headline": "Good morning, Pruthvi. Here is what happened while you were asleep.",
+  "durationMs": 25200212,
+  "counts": {
+    "totalIncidents": 0,
+    "fixedIncidents": 0,
+    "unresolvedIncidents": 0,
+    "inProgressIncidents": 0,
+    "readyPullRequests": 0,
+    "recoveryEvents": 0
+  },
+  "fixedIncidents": [],
+  "unresolvedIncidents": [],
+  "inProgressIncidents": [],
+  "qualityGates": [],
+  "recoveryEvents": [],
+  "readyPullRequests": [],
+  "nextRecommendedActions": [],
+  "executiveSummary": "No incidents were recorded. Monitoring completed 42 polls with 0 poll errors recorded. Regression checks: 7 passed, 0 failed (0 timed out).",
+  "monitoringSummary": {
+    "repositories": [
+      "2004pruthvi/nightops-ai"
+    ],
+    "pollsCompleted": 42,
+    "idlePolls": 42,
+    "activePolls": 0,
+    "pollErrors": 0,
+    "workflowsInspected": 210,
+    "jobsInspected": 210,
+    "sonarIssuesExamined": 0,
+    "ignoredReasons": {
+      "non_matching_head": 210
+    }
+  },
+  "regressionSummary": {
+    "total": 7,
+    "passed": 7,
+    "failed": 0,
+    "timedOut": 0,
+    "consecutiveFailures": 0,
+    "recoveredAfterFailure": false,
+    "lastPassedAtUtc": "2026-12-22T18:44:40.660Z",
+    "checks": [
+      {
+        "timestamp": "2026-12-22T12:40:56.575Z",
+        "durationMs": 73617,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T13:41:25.212Z",
+        "durationMs": 73311,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T14:42:50.530Z",
+        "durationMs": 122724,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T15:42:19.470Z",
+        "durationMs": 58764,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T16:42:54.957Z",
+        "durationMs": 61389,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T17:45:09.463Z",
+        "durationMs": 161555,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T18:44:40.660Z",
+        "durationMs": 94662,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      }
+    ]
+  },
+  "measuredDurationsMs": {
+    "avgDetectToInvestigateMs": null,
+    "avgRepairMs": null,
+    "avgVerifyMs": null,
+    "avgRecoveryMs": null
+  },
+  "shiftRecommendedActions": [],
+  "generatedAtUtc": "2026-12-22T18:49:04.016Z"
+}

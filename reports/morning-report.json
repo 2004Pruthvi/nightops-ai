@@ -1,233 +1,142 @@
 {
-  "runId": "04431c84-dbbf-48c4-814d-e924c8c1be82",
+  "runId": "25423666-6851-4847-9bab-4db2870c124f",
   "mode": "SHIFT",
-  "startedAtUtc": "2026-12-19T07:23:37.704Z",
-  "endedAtUtc": "2026-12-19T07:47:40.453Z",
+  "startedAtUtc": "2026-12-22T11:49:03.803Z",
+  "endedAtUtc": "2026-12-22T18:49:04.015Z",
   "headline": "Good morning, Pruthvi. Here is what happened while you were asleep.",
-  "durationMs": 1442749,
+  "durationMs": 25200212,
   "counts": {
-    "totalIncidents": 1,
-    "fixedIncidents": 1,
+    "totalIncidents": 0,
+    "fixedIncidents": 0,
     "unresolvedIncidents": 0,
     "inProgressIncidents": 0,
-    "readyPullRequests": 1,
-    "recoveryEvents": 1
+    "readyPullRequests": 0,
+    "recoveryEvents": 0
   },
-  "fixedIncidents": [
-    {
-      "incidentId": "INC-20261219-c0ea1f9342d51fab",
-      "repository": "2004pruthvi/nightops-ai",
-      "failure": "CI: verify",
-      "outcomeStage": "PR_READY",
-      "rootCause": {
-        "summary": "Unverified hypothesis: In sandbox/deployment-service/src/metrics.ts, calculateErrorBudgetRemaining adds maxErrorRate and metrics.errorRate (maxErrorRate + metrics.errorRate) instead of subtracting the current traffic error rate from the maximum allowed error rate (maxErrorRate - metrics.errorRate), causing the remaining error budget calculation to be incorrect.",
-        "confidence": "high",
-        "score": 1,
-        "citations": [
-          {
-            "file": "sandbox/deployment-service/src/metrics.ts",
-            "line": 52,
-            "excerpt": "return Math.max(0, maxErrorRate + metrics.errorRate);"
-          },
-          {
-            "file": "sandbox/deployment-service/tests/metrics.test.ts",
-            "line": 40,
-            "excerpt": "const summary = calculateDeploymentMetrics([event({ requests: 100, errors: 2 })]);"
-          },
-          {
-            "file": "sandbox/deployment-service/tests/metrics.test.ts",
-            "line": 41,
-            "excerpt": "expect(calculateErrorBudgetRemaining(summary, 0.05)).toBeCloseTo(0.03, 6);"
-          }
-        ]
-      },
-      "action": {
-        "humanApprovalStatus": "PENDING_REVIEW",
-        "prNumber": 2,
-        "prUrl": "https://github.com/2004Pruthvi/nightops-ai/pull/2",
-        "prState": "READY",
-        "checklist": [
-          "Review the proposed patch and its verification evidence before considering a merge."
-        ]
-      },
-      "changedFiles": [
-        {
-          "path": "sandbox/deployment-service/src/metrics.ts",
-          "insertions": 1,
-          "deletions": 1
-        }
-      ],
-      "unifiedDiff": "diff --git a/sandbox/deployment-service/src/metrics.ts b/sandbox/deployment-service/src/metrics.ts\nindex 80329d6..2c7c616 100644\n--- a/sandbox/deployment-service/src/metrics.ts\n+++ b/sandbox/deployment-service/src/metrics.ts\n@@ -49,5 +49,5 @@ export function calculateErrorBudgetRemaining(metrics: DeploymentMetrics, maxErr\n   if (!Number.isFinite(maxErrorRate) || maxErrorRate <= 0 || maxErrorRate > 1) {\n     throw new RangeError('Error budget threshold must be in (0, 1]');\n   }\n-  return Math.max(0, maxErrorRate + metrics.errorRate);\n+  return Math.max(0, maxErrorRate - metrics.errorRate);\n }\n",
-      "testsBefore": {
-        "passed": 224,
-        "failed": 2,
-        "skipped": 0,
-        "failedNames": null
-      },
-      "testsAfter": {
-        "passed": 238,
-        "failed": 0,
-        "skipped": 0,
-        "newlyPassingNames": null,
-        "buildPassed": true,
-        "typecheckPassed": true,
-        "lintPassed": true,
-        "checks": [
-          {
-            "name": "typecheck",
-            "exitCode": 0,
-            "timedOut": false
-          },
-          {
-            "name": "lint",
-            "exitCode": 0,
-            "timedOut": false
-          },
-          {
-            "name": "test",
-            "exitCode": 0,
-            "timedOut": false
-          },
-          {
-            "name": "build",
-            "exitCode": 0,
-            "timedOut": false
-          }
-        ]
-      }
-    }
-  ],
+  "fixedIncidents": [],
   "unresolvedIncidents": [],
   "inProgressIncidents": [],
-  "qualityGates": [
-    {
-      "status": "OK",
-      "analysisId": "05745b97-0e5a-4209-ba42-847c3132ca61",
-      "ceTaskId": "AaKNQ3QQaNQeS-asnMM5",
-      "gateUrl": "https://sonarcloud.io/dashboard?id=2004pruthvi_nightops-ai&pullRequest=2",
-      "newIssuesCount": null,
-      "resolvedIssuesCount": null,
-      "notes": "SonarQube Quality Gate: OK",
-      "conditions": [
-        {
-          "metricKey": "new_reliability_rating",
-          "status": "OK",
-          "actualValue": "1",
-          "errorThreshold": "1"
-        },
-        {
-          "metricKey": "new_security_rating",
-          "status": "OK",
-          "actualValue": "1",
-          "errorThreshold": "1"
-        },
-        {
-          "metricKey": "new_maintainability_rating",
-          "status": "OK",
-          "actualValue": "1",
-          "errorThreshold": "1"
-        },
-        {
-          "metricKey": "new_coverage",
-          "status": "OK",
-          "actualValue": "100.0",
-          "errorThreshold": "80"
-        },
-        {
-          "metricKey": "new_duplicated_lines_density",
-          "status": "OK",
-          "actualValue": "0.0",
-          "errorThreshold": "3"
-        },
-        {
-          "metricKey": "new_security_hotspots_reviewed",
-          "status": "OK",
-          "actualValue": "100.0",
-          "errorThreshold": "100"
-        }
-      ],
-      "incidentId": "INC-20261219-c0ea1f9342d51fab"
-    }
-  ],
-  "recoveryEvents": [
-    {
-      "runId": "04431c84-dbbf-48c4-814d-e924c8c1be82",
-      "incidentId": "INC-20261219-c0ea1f9342d51fab",
-      "detectedAtUtc": "2026-12-19T07:44:09.346Z",
-      "interruptedStage": "SONAR_PENDING",
-      "resumedStage": "PR_READY",
-      "resumedFromCheckpointId": "remediation:INC-20261219-c0ea1f9342d51fab:a2:SONAR_PENDING",
-      "duplicatesPrevented": [
-        "sentinel",
-        "investigator",
-        "tirion"
-      ],
-      "reconciledEffects": [],
-      "recoveryDurationMs": 97670
-    }
-  ],
-  "readyPullRequests": [
-    {
-      "incidentId": "INC-20261219-c0ea1f9342d51fab",
-      "repository": "2004pruthvi/nightops-ai",
-      "number": 2,
-      "url": "https://github.com/2004Pruthvi/nightops-ai/pull/2"
-    }
-  ],
-  "nextRecommendedActions": [
-    {
-      "incidentId": "INC-20261219-c0ea1f9342d51fab",
-      "checklist": [
-        "Review the proposed patch and its verification evidence before considering a merge."
-      ]
-    }
-  ],
-  "executiveSummary": "Incidents: 1 recorded, 1 with verified repairs, 0 unresolved, 0 in progress. Ready PRs: 1. Recoveries: 1. No completed monitoring polls were recorded. Regression checks: 0 passed, 1 failed (0 timed out).",
+  "qualityGates": [],
+  "recoveryEvents": [],
+  "readyPullRequests": [],
+  "nextRecommendedActions": [],
+  "executiveSummary": "No incidents were recorded. Monitoring completed 42 polls with 0 poll errors recorded. Regression checks: 7 passed, 0 failed (0 timed out).",
   "monitoringSummary": {
     "repositories": [
       "2004pruthvi/nightops-ai"
     ],
-    "pollsCompleted": 0,
-    "idlePolls": 0,
+    "pollsCompleted": 42,
+    "idlePolls": 42,
     "activePolls": 0,
     "pollErrors": 0,
-    "workflowsInspected": 0,
-    "jobsInspected": 0,
+    "workflowsInspected": 210,
+    "jobsInspected": 210,
     "sonarIssuesExamined": 0,
-    "ignoredReasons": {}
+    "ignoredReasons": {
+      "non_matching_head": 210
+    }
   },
   "regressionSummary": {
-    "total": 1,
-    "passed": 0,
-    "failed": 1,
+    "total": 7,
+    "passed": 7,
+    "failed": 0,
     "timedOut": 0,
-    "consecutiveFailures": 1,
+    "consecutiveFailures": 0,
     "recoveredAfterFailure": false,
-    "lastPassedAtUtc": null,
+    "lastPassedAtUtc": "2026-12-22T18:44:40.660Z",
     "checks": [
       {
-        "timestamp": "2026-12-19T07:47:39.868Z",
-        "durationMs": 106626,
-        "exitCode": 1,
+        "timestamp": "2026-12-22T12:40:56.575Z",
+        "durationMs": 73617,
+        "exitCode": 0,
         "timedOut": false,
         "counts": {
-          "passed": 193,
-          "failed": 1,
+          "passed": 229,
+          "failed": 0,
           "skipped": 0
         },
-        "failureKind": "TEST_FAILURE",
-        "diagnosticTail": "3m=>\u001b[39m {\n    \u001b[90m 40|\u001b[39m   const summary = calculateDeploymentMetrics([event({ requests: 100, e…\n    \u001b[90m 41|\u001b[39m   expect(calculateErrorBudgetRemaining(summary, 0.05)).toBeCloseTo(0.0…\n    \u001b[90m   |\u001b[39m                                                        \u001b[31m^\u001b[39m\n    \u001b[90m 42|\u001b[39m   expect(calculateErrorBudgetRemaining(calculateDeploymentMetrics([]))…\n    \u001b[90m 43|\u001b[39m   expect(() => calculateErrorBudgetRemaining(summary, 0)).toThrow(Rang…\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\u001b[22m\u001b[39m"
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T13:41:25.212Z",
+        "durationMs": 73311,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T14:42:50.530Z",
+        "durationMs": 122724,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T15:42:19.470Z",
+        "durationMs": 58764,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T16:42:54.957Z",
+        "durationMs": 61389,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T17:45:09.463Z",
+        "durationMs": 161555,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
+      },
+      {
+        "timestamp": "2026-12-22T18:44:40.660Z",
+        "durationMs": 94662,
+        "exitCode": 0,
+        "timedOut": false,
+        "counts": {
+          "passed": 229,
+          "failed": 0,
+          "skipped": 0
+        },
+        "failureKind": "NONE"
       }
     ]
   },
   "measuredDurationsMs": {
-    "avgDetectToInvestigateMs": 21457,
-    "avgRepairMs": 296982,
+    "avgDetectToInvestigateMs": null,
+    "avgRepairMs": null,
     "avgVerifyMs": null,
-    "avgRecoveryMs": 97670
+    "avgRecoveryMs": null
   },
-  "shiftRecommendedActions": [
-    "Inspect failed regression checks and rerun the failing tests."
-  ],
-  "generatedAtUtc": "2026-12-19T07:47:40.453Z"
+  "shiftRecommendedActions": [],
+  "generatedAtUtc": "2026-12-22T18:49:04.016Z"
 }

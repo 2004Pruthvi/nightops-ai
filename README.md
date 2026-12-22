@@ -291,10 +291,10 @@ Use the **Live | Replay | Demo** switcher in the top command bar to choose an ev
 
 ## Verified Live Execution Evidence & Test Results
 
-### 1. Seven-Hour Unattended Overnight Shift (`runs/6a6eff21-5379-421a-aa54-8021036627b6`)
+### 1. Seven-Hour Unattended Overnight Shift (`runs/25423666-6851-4847-9bab-4db2870c124f`)
 
-- **Duration & Validation:** `2026-12-18T11:56:53.854Z` → `2026-12-18T18:56:53.873Z` (`25,200,019 ms` = `7.00 hours`), verified exit `0` via `npm run validate:run -- --run runs/6a6eff21-5379-421a-aa54-8021036627b6 --json`.
-- **Observed Outcome:** `42/42` scheduled 10-minute polls completed cleanly against healthy `main` (`IDLE_POLL`); `5/7` hourly regression checks passed (`180/180` tests) and `2` timed out at `~121s` under the earlier fixed `120_000 ms` limit (prompting `NIGHTOPS_REGRESSION_TIMEOUT_MS` + `TIMEOUT` classification in Reports/Dashboard).
+- **Duration & Validation:** `2026-12-22T11:49:03.803Z` → `2026-12-22T18:49:04.015Z` (`25,200,212 ms` = `7.00 hours`), `status: "COMPLETED"`, verified exit `0` via `npm run validate:run -- --run runs/25423666-6851-4847-9bab-4db2870c124f --json` (`valid: true`, `errors: []`).
+- **Observed Outcome:** `42/42` scheduled 10-minute polls completed cleanly against healthy `main` (`IDLE_POLL`, `210` workflows and `210` jobs inspected, `0` SonarQube issues, `0` poll errors); **`7/7` hourly and closeout regression checks passed (`229/229` tests, `0` failed, `0` timeouts)** under the configured `NIGHTOPS_REGRESSION_TIMEOUT_MS=240000` limit, with [morning-report.md](runs/25423666-6851-4847-9bab-4db2870c124f/morning-report.md) generated at closeout. *(An earlier Dec 18 7.00-hour baseline run, `runs/6a6eff21-5379-421a-aa54-8021036627b6`, completed `42/42` polls with `5/7` passing checks and `2` timeouts at `~121s`, driving the configurable timeout and `TIMEOUT` classification fix.)*
 
 ### 2. Live Autonomous Remediation + Real OS Crash Recovery + Verified Ready PR #2 (`runs/04431c84-dbbf-48c4-814d-e924c8c1be82`)
 
@@ -309,7 +309,7 @@ Use the **Live | Replay | Demo** switcher in the top command bar to choose an ev
 - `npm run typecheck` · `npm run lint` · `npm run build` — **Passed (exit `0`)**
 - `npm run test:coverage -- --maxWorkers=1` — **`27/27` test files, `278/278` tests passed** (including all OS-kill `tests/recovery/` suites); **`88.32%` stmts · `76.88%` branches · `87.55%` funcs · `91.94%` lines**
 - `npm run test:e2e -- --workers=1` — **`8/8` Playwright Chromium tests passed** (5 views, responsive `1920x1080` down to `390x844`, exports, Guided Demo, Replay)
-- `npm run validate:run -- --run runs/6a6eff21-5379-421a-aa54-8021036627b6 --json` — **`valid: true` (`25,200,019 ms` = `7.00h`, `42` polls)**
+- `npm run validate:run -- --run runs/25423666-6851-4847-9bab-4db2870c124f --json` — **`valid: true` (`25,200,212 ms` = `7.00h`, `42/42` polls, `7/7` passing regression checks)**
 
 ---
 
@@ -375,7 +375,7 @@ See [docs/SECURITY.md](docs/SECURITY.md) for full details:
 - **Sonar Tirion (`tirion.exe` `v0.4.0.980`):** Primary coding agent used to scaffold the monorepo, implement core packages, workers, Omega workflows, tests, and the React dashboard, remediate SonarQube Cloud findings, and generate bounded runtime patches inside isolated `git worktree` sandboxes ([docs/TIRION_PROMPTS.md](docs/TIRION_PROMPTS.md)).
 - **Future AGI Omega (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory` `1.4.2`):** Runtime multi-agent framework orchestrating the five agents, durable workflow checkpoints (`node:sqlite`), Living Memory (`SqliteBrainMemoryBackend`), sandboxed subagent execution (`LocalSandbox`), and secret-redaction guardrails.
 - **Google Gemini (`google:gemini-3.5-flash-lite`):** Cloud LLM provider powering Omega agents during live end-to-end remediation and crash-recovery validation (`runs/04431c84-dbbf-48c4-814d-e924c8c1be82`).
-- **Ollama (`ollama:qwen2.5-coder:3b` / `qwen2.5-coder:7b`):** Local open-weights LLM runtime configured for zero-API-cost offline and 7-hour unattended overnight execution (`runs/6a6eff21-5379-421a-aa54-8021036627b6`).
+- **Ollama (`ollama:qwen2.5-coder:3b` / `qwen2.5-coder:7b`):** Local open-weights LLM runtime configured for zero-API-cost offline and 7-hour unattended overnight execution (`runs/25423666-6851-4847-9bab-4db2870c124f` and `runs/6a6eff21-5379-421a-aa54-8021036627b6`).
 - **Google Antigravity:** Supplementary AI tool used for architecture design, task coordination, test/browser QA verification, and documentation auditing (while substantive codebase implementation and repairs were executed through Tirion).
 
 ---

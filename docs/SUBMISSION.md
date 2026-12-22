@@ -14,7 +14,7 @@ Start with the [submission guide](HACKATHON_SUBMISSION.md) and [judging rubric](
 | 1 | **Public GitHub Repository** (created during Dec 17–23 window, Open Source `LICENSE`, `README.md`, zero secrets) | **Ready** | `https://github.com/2004Pruthvi/nightops-ai` (Initial commit `884ca68` on `2026-12-17`, Apache-2.0 [LICENSE](../LICENSE), [README.md](../README.md)) |
 | 2 | **SonarQube Cloud Project** | **Passing (`OK`)** | [Main project dashboard](https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai) (`82.7%` new coverage, `0` bugs/smells/vulnerabilities) · [PR #2 Quality Gate (`OK`, `100.0%` new coverage)](https://sonarcloud.io/dashboard?id=2004pruthvi_nightops-ai&pullRequest=2) |
 | 3 | **Built with Sonar Tirion + Runs on Future AGI Omega** | **Ready** | `packages/*`, `apps/*`, [docs/TIRION_PROMPTS.md](TIRION_PROMPTS.md), [docs/JUDGING.md](JUDGING.md) (`@future-agi/omega-core`, `omega-sdk`, `omega-memory` `1.4.2`) |
-| 4 | **Genuine >= 6-Hour Unattended Run Log (`runs/6a6eff21-5379-421a-aa54-8021036627b6`)** | **Verified (`7.00h`)** | Validated exit `0` via `npm run validate:run -- --run runs/6a6eff21-5379-421a-aa54-8021036627b6 --json` (`42` polls, `5/7` regression checks + `2` timeouts honestly recorded) |
+| 4 | **Genuine >= 6-Hour Unattended Run Log (`runs/25423666-6851-4847-9bab-4db2870c124f`)** | **Verified (`7.00h`)** | Validated exit `0` via `npm run validate:run -- --run runs/25423666-6851-4847-9bab-4db2870c124f --json` (`42/42` polls, `210` workflows/jobs inspected, **`7/7` passing regression checks (`229/229` tests, `0` timeouts)**; supersedes Dec 18 baseline `6a6eff21`) |
 | 5 | **Real Crash Recovery Proof & Verified Ready PR** | **Verified Live** | [Live Run `04431c84`](../runs/04431c84-dbbf-48c4-814d-e924c8c1be82/morning-report.md): OS `taskkill /F /T` mid-`SONAR_PENDING` -> `shift:resume` (`97,670 ms`, `duplicatesPrevented: sentinel, investigator, tirion`) -> [Verified Ready PR #2 (UNMERGED)](https://github.com/2004Pruthvi/nightops-ai/pull/2) + [`tests/recovery/`](RECOVERY.md#4-automated-crash-recovery-test-scenarios-testsrecovery) |
 | 6 | **Dashboard & Evidence Screenshots** | **Verified Ready** | Live `SHIFT` (`04431c84`), `REPLAY` (`6a6eff21` `7.00h`), and `DEMO MODE` screenshots captured in [docs/screenshots/](screenshots/) |
 | 7 | **<= 3-Minute Demo Video** | **Pending Recording** | Record using exact timed storyboard in [docs/DEMO.md](DEMO.md) (`2:55` script + `5s` margin), paste URL here: `<INSERT_VIDEO_URL>` |
@@ -45,7 +45,7 @@ Instead of blindly opening AI pull requests, 5 Future AGI Omega agents enforce a
 Hardest engineering lessons along the way:
 • Proving real OS crash recovery across taskkill/SIGKILL checkpoints — including catching a Windows process-tree race where grandchildren exited milliseconds before the worker parent
 • Keeping local verification and the PR-specific SonarQube gate independent; see the linked CI and analysis for current results
-• Validating 7.00 hours of recorded overnight execution (`6a6eff21-5379-421a-aa54-8021036627b6`) from append-only UTC logs + completing live PR #2 crash recovery (`04431c84`)
+• Validating 7.00 hours of recorded overnight execution (`25423666-6851-4847-9bab-4db2870c124f`: 42/42 polls, 7/7 passing regression checks) from append-only UTC logs + completing live PR #2 crash recovery (`04431c84`)
 
 Repo: https://github.com/2004Pruthvi/nightops-ai
 Verified Ready PR #2: https://github.com/2004Pruthvi/nightops-ai/pull/2
@@ -74,7 +74,7 @@ NightOps persists SQLite checkpoints & idempotency keys, runs Tirion in an isola
 
 **Post 3/3 (Run Results + Links):**
 ```text
-Validated a genuine 7.00h unattended run (42 polls) + live crash-recovery Ready PR #2 (100% SonarCloud new coverage, 0 issues).
+Validated a genuine 7.00h unattended run (42/42 polls, 7/7 passing regression checks) + live crash-recovery Ready PR #2 (100% SonarCloud new coverage, 0 issues).
 
 Repo: https://github.com/2004Pruthvi/nightops-ai
 PR #2: https://github.com/2004Pruthvi/nightops-ai/pull/2
