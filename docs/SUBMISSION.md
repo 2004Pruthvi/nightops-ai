@@ -19,7 +19,7 @@ Start with the [submission guide](HACKATHON_SUBMISSION.md) and [judging rubric](
 | 6 | **Dashboard & Evidence Screenshots** | **Verified Ready** | Live `SHIFT` (`04431c84`), `REPLAY` (`6a6eff21` `7.00h`), and `DEMO MODE` screenshots captured in [docs/screenshots/](screenshots/) |
 | 7 | **<= 3-Minute Demo Video** | **Ready** | [NightOps AI Demo Video (`<= 3 min`)](https://youtu.be/PADAcvJsI2U) (recorded per [docs/DEMO.md](DEMO.md)) |
 | 8 | **Honest Tirion & Omega Feedback Form** | **Ready** | Prepared in [docs/FEEDBACK.md](FEEDBACK.md) with observed 7h + live PR #2 field notes (submit via hackathon portal) |
-| 9 | *(Optional Swag / Bonus Draw)* Star `future-agi/omega` + Share Morning Report / Posts | **Optional Pending** | Star `https://github.com/future-agi/omega` and publish edited drafts below manually (never auto-published) |
+| 9 | *(Optional Swag / Bonus Draw)* Star `future-agi/omega` + Share Morning Report / Posts | **Ready** | Starred [`future-agi/omega`](https://github.com/future-agi/omega) · [LinkedIn Post](https://lnkd.in/p/dxU6Dtar) · [X Thread](https://x.com/ds_pruthvi/status/2135745789230235843) |
 
 ---
 
@@ -62,7 +62,7 @@ Demo (<3 min): https://youtu.be/PADAcvJsI2U
 ```text
 "Your engineering team clocks out. NightOps clocks in."
 
-Built NightOps AI for the @WeMakeDevs Night Shift Hackathon w/ Sonar & Future AGI: 5 Omega agents monitor CI, delegate fixes to Tirion, verify SonarQube Quality Gates & deliver a Morning Report. 🧵👇
+Built NightOps AI for the @WeMakeDevs Night Shift hackathon w/ @SonarSource & @FutureAGI_: 5 Omega agents monitor CI, fix via Tirion, verify SonarQube Gates & write a Morning Report. 🧵👇
 ```
 
 **Post 2/3 (Crash Resilience + Engineering Proof):**
