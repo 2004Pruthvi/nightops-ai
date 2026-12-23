@@ -12,12 +12,12 @@ Start with the [submission guide](HACKATHON_SUBMISSION.md) and [judging rubric](
 | # | Deliverable | Status | Link / Evidence Reference |
 |---|---|---|---|
 | 1 | **Public GitHub Repository** (created during Dec 17–23 window, Open Source `LICENSE`, `README.md`, zero secrets) | **Ready** | `https://github.com/2004Pruthvi/nightops-ai` (Initial commit `884ca68` on `2026-12-17`, Apache-2.0 [LICENSE](../LICENSE), [README.md](../README.md)) |
-| 2 | **SonarQube Cloud Project** | **Passing (`OK`)** | [Main project dashboard](https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai) (`82.7%` new coverage, `0` bugs/smells/vulnerabilities) · [PR #2 Quality Gate (`OK`, `100.0%` new coverage)](https://sonarcloud.io/dashboard?id=2004pruthvi_nightops-ai&pullRequest=2) |
+| 2 | **SonarQube Cloud Project** | **Passing (`OK`)** | [Main project dashboard](https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai) (`84.1%` coverage, `0` bugs/smells/vulnerabilities/hotspots) · [PR #2 Quality Gate (`OK`, `100.0%` new coverage)](https://sonarcloud.io/dashboard?id=2004pruthvi_nightops-ai&pullRequest=2) |
 | 3 | **Built with Sonar Tirion + Runs on Future AGI Omega** | **Ready** | `packages/*`, `apps/*`, [docs/TIRION_PROMPTS.md](TIRION_PROMPTS.md), [docs/JUDGING.md](JUDGING.md) (`@future-agi/omega-core`, `omega-sdk`, `omega-memory` `1.4.2`) |
 | 4 | **Genuine >= 6-Hour Unattended Run Log (`runs/25423666-6851-4847-9bab-4db2870c124f`)** | **Verified (`7.00h`)** | Validated exit `0` via `npm run validate:run -- --run runs/25423666-6851-4847-9bab-4db2870c124f --json` (`42/42` polls, `210` workflows/jobs inspected, **`7/7` passing regression checks (`229/229` tests, `0` timeouts)**; supersedes Dec 18 baseline `6a6eff21`) |
 | 5 | **Real Crash Recovery Proof & Verified Ready PR** | **Verified Live** | [Live Run `04431c84`](../runs/04431c84-dbbf-48c4-814d-e924c8c1be82/morning-report.md): OS `taskkill /F /T` mid-`SONAR_PENDING` -> `shift:resume` (`97,670 ms`, `duplicatesPrevented: sentinel, investigator, tirion`) -> [Verified Ready PR #2 (UNMERGED)](https://github.com/2004Pruthvi/nightops-ai/pull/2) + [`tests/recovery/`](RECOVERY.md#4-automated-crash-recovery-test-scenarios-testsrecovery) |
 | 6 | **Dashboard & Evidence Screenshots** | **Verified Ready** | Live `SHIFT` (`04431c84`), `REPLAY` (`6a6eff21` `7.00h`), and `DEMO MODE` screenshots captured in [docs/screenshots/](screenshots/) |
-| 7 | **<= 3-Minute Demo Video** | **Pending Recording** | Record using exact timed storyboard in [docs/DEMO.md](DEMO.md) (`2:55` script + `5s` margin), paste URL here: `<INSERT_VIDEO_URL>` |
+| 7 | **<= 3-Minute Demo Video** | **Ready** | [NightOps AI Demo Video (`<= 3 min`)](https://youtu.be/PADAcvJsI2U) (recorded per [docs/DEMO.md](DEMO.md)) |
 | 8 | **Honest Tirion & Omega Feedback Form** | **Ready** | Prepared in [docs/FEEDBACK.md](FEEDBACK.md) with observed 7h + live PR #2 field notes (submit via hackathon portal) |
 | 9 | *(Optional Swag / Bonus Draw)* Star `future-agi/omega` + Share Morning Report / Posts | **Optional Pending** | Star `https://github.com/future-agi/omega` and publish edited drafts below manually (never auto-published) |
 
@@ -50,7 +50,7 @@ Hardest engineering lessons along the way:
 Repo: https://github.com/2004Pruthvi/nightops-ai
 Verified Ready PR #2: https://github.com/2004Pruthvi/nightops-ai/pull/2
 SonarQube Cloud: https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai
-Demo (<3 min): <INSERT_VIDEO_URL>
+Demo (<3 min): https://youtu.be/PADAcvJsI2U
 
 #NightShiftHackathon #WeMakeDevs #Sonar #Tirion #SonarQube #FutureAGI #Omega #SRE #DevOps #AI
 ```
@@ -78,5 +78,5 @@ Validated a genuine 7.00h unattended run (42/42 polls, 7/7 passing regression ch
 
 Repo: https://github.com/2004Pruthvi/nightops-ai
 PR #2: https://github.com/2004Pruthvi/nightops-ai/pull/2
-Demo: <INSERT_VIDEO_URL>
+Demo: https://youtu.be/PADAcvJsI2U
 ```

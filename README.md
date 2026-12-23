@@ -8,6 +8,8 @@
 
 Built for the **WeMakeDevs NIGHT SHIFT Hackathon** (December 17–23, 2026), sponsored by **Sonar** and **Future AGI**.
 
+**Demo Video (`<= 3 min`):** [Watch on YouTube](https://youtu.be/PADAcvJsI2U) · **Verified Ready PR:** [PR #2 (Unmerged)](https://github.com/2004Pruthvi/nightops-ai/pull/2) · **SonarQube Cloud:** [Project Dashboard](https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai)
+
 ---
 
 ## Problem Statement
@@ -357,7 +359,7 @@ See [docs/SECURITY.md](docs/SECURITY.md) for full details:
 - **Verification:** [Test matrix and coverage policy](docs/TESTING.md) · [GitHub Actions CI](https://github.com/2004Pruthvi/nightops-ai/actions/workflows/ci.yml) · [SonarQube Cloud](https://sonarcloud.io/summary/new_code?id=2004pruthvi_nightops-ai). Check the exact commit or PR for current results.
 - **Evidence:** [Passport and run audit](docs/EVIDENCE.md) · [Recovery](docs/RECOVERY.md). A genuine six-hour run must be validated from its recorded artifacts; demo fixtures do not qualify.
 - **Architecture and trust:** [Architecture](docs/ARCHITECTURE.md) · [Agent team](docs/AGENTS.md) · [Security](docs/SECURITY.md) · [Judging rubric](docs/JUDGING.md).
-- **Hackathon deliverables:** [Submission guide](docs/HACKATHON_SUBMISSION.md) · [Submission checklist](docs/SUBMISSION.md) · [Demo and judge guide](docs/DEMO.md) · [Feedback](docs/FEEDBACK.md) · [Tirion prompts](docs/TIRION_PROMPTS.md).
+- **Hackathon deliverables:** [Demo video (`<= 3 min`)](https://youtu.be/PADAcvJsI2U) · [Submission guide](docs/HACKATHON_SUBMISSION.md) · [Submission checklist](docs/SUBMISSION.md) · [Demo and judge guide](docs/DEMO.md) · [Feedback](docs/FEEDBACK.md) · [Tirion prompts](docs/TIRION_PROMPTS.md).
 
 ---
 
